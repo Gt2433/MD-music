@@ -11,6 +11,7 @@ import '../services/song_edit_service.dart';
 import '../theme/app_theme.dart';
 import 'glass_dialog.dart';
 import 'audio_effects_sheet.dart';
+import '../screens/dj_mode_screen.dart';
 import 'lyrics_sheet.dart';
 
 /// MBD Vinyl Cinema: Premium Landscape Music Player
@@ -605,6 +606,16 @@ class _LandscapeVinylPlayerState extends State<LandscapeVinylPlayer>
                                           tooltip: LanguageService().t('audio_effects'),
                                           onPressed: () =>
                                               showAudioEffectsSheet(context),
+                                        ),
+                                        // 1.2 DJ Mode Button
+                                        IconButton(
+                                          icon: Icon(
+                                              Icons.disc_full_rounded,
+                                              color: effectiveAccent,
+                                              size: 24),
+                                          tooltip: LanguageService().t('dj_mode'),
+                                          onPressed: () =>
+                                              DjModeScreen.show(context),
                                         ),
                                         // 2. Queue Button
                                         IconButton(

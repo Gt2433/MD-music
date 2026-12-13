@@ -163,7 +163,7 @@ class AppUpdateService {
   static Future<void> showUpdateDialog(
     BuildContext context,
     AppReleaseInfo release, {
-    String currentVersion = '2.0.0',
+    String currentVersion = '2.1.0',
   }) {
     return showModalBottomSheet(
       context: context,

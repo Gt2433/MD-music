@@ -8,6 +8,7 @@ import 'screens/splash_screen.dart';
 import 'services/album_service.dart';
 import 'services/app_preferences.dart';
 import 'services/audio_effects_service.dart';
+import 'services/dj_service.dart';
 import 'services/equalizer_service.dart';
 import 'services/listening_insights_service.dart';
 import 'services/default_songs_service.dart';
@@ -34,6 +35,7 @@ void main() async {
   LanguageService().init();
   AudioEffectsService().init();
   await EqualizerService().init();
+  await DjService().init();
   await ListeningInsightsService().init();
   await DefaultSongsService().init();
 

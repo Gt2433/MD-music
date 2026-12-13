@@ -9,6 +9,7 @@ import '../widgets/glass_dialog.dart';
 import 'themes_settings_screen.dart';
 import '../widgets/font_size_selector_sheet.dart';
 import '../widgets/equalizer_sheet.dart';
+import 'dj_mode_screen.dart';
 import '../widgets/sleep_timer_sheet.dart';
 import '../widgets/listening_insights_sheet.dart';
 import '../widgets/song_sort_sheet.dart';
@@ -25,8 +26,8 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   final SettingsRepository _repo = SettingsRepository();
 
-  static const String appVersion = '2.0.0';
-  static const int appBuildNumber = 3;
+  static const String appVersion = '2.1.0';
+  static const int appBuildNumber = 4;
 
   String _versionName = appVersion;
   int _versionCode = appBuildNumber;
@@ -406,6 +407,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
           title: LanguageService().t('equalizer_bass_title'),
           subtitle: LanguageService().t('equalizer_bass_desc'),
           onTap: () => EqualizerSheet.show(context),
+        ),
+        // DJ Mode
+        SettingsNavigationTile(
+          icon: Icons.disc_full_rounded,
+          title: LanguageService().t('dj_mode'),
+          subtitle: LanguageService().t('dj_mode_desc'),
+          onTap: () => DjModeScreen.show(context),
         ),
         // Sleep Timer
         SettingsNavigationTile(

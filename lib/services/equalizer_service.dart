@@ -129,9 +129,14 @@ class EqualizerService extends ChangeNotifier {
           _currentPresetId = data['preset'] as String? ?? 'flat';
           _bassBoost = (data['bass'] as num?)?.toInt() ?? 0;
 
-          if (data['bands'] is List) {
+          if (data['bands'] is List && (data['bands'] as List).length >= 5) {
             final List<dynamic> list = data['bands'];
-            _bands = list.map((e) => (e as num).toDouble()).toList();
+            final parsed = <double>[];
+            for (int i = 0; i < 5; i++) {
+              final v = (list[i] as num?)?.toDouble() ?? 0.0;
+              parsed.add(v.isFinite ? v.clamp(-15.0, 15.0) : 0.0);
+            }
+            _bands = parsed;
           } else {
             _applyPresetValues(_currentPresetId);
           }
@@ -140,9 +145,14 @@ class EqualizerService extends ChangeNotifier {
         _applyPresetValues(_currentPresetId);
       }
 
-      // Listen to player session ID changes
+      // Listen to player session ID changes & playlist/source resync events
       AudioService().player.androidAudioSessionIdStream.listen((sessionId) {
         if (sessionId != null && sessionId > 0) {
+          attachToSession(sessionId);
+        }
+      });
+      AudioService().onSessionEffectsResync.listen((sessionId) {
+        if (sessionId > 0) {
           attachToSession(sessionId);
         }
       });
@@ -153,6 +163,7 @@ class EqualizerService extends ChangeNotifier {
       }
     } catch (e) {
       debugPrint('Equalizer init error: $e');
+      _applyPresetValues('flat');
     }
   }
 
@@ -166,6 +177,10 @@ class EqualizerService extends ChangeNotifier {
   }
 
   Future<void> attachToSession(int sessionId) async {
+    if (AudioService().djModeOverride ||
+        AudioService().currentEffect == 'deep_echo') {
+      return;
+    }
     try {
       final res = await _channel.invokeMethod<Map<dynamic, dynamic>>('attachEqualizer', {
         'sessionId': sessionId,
@@ -178,6 +193,9 @@ class EqualizerService extends ChangeNotifier {
         _isSupported = res['supported'] == true;
         if (res['minDb'] != null) _minDb = (res['minDb'] as num).toDouble();
         if (res['maxDb'] != null) _maxDb = (res['maxDb'] as num).toDouble();
+        if (_maxDb > _minDb) {
+          _bands = _bands.map((b) => b.clamp(_minDb, _maxDb)).toList();
+        }
         if (res['frequencies'] != null) {
           final List<dynamic> freqs = res['frequencies'];
           _frequencies = freqs.map((f) => (f as num).toInt()).toList();
@@ -186,6 +204,13 @@ class EqualizerService extends ChangeNotifier {
       notifyListeners();
     } catch (e) {
       debugPrint('Error attaching equalizer: $e');
+    }
+  }
+
+  Future<void> resync() async {
+    final sessionId = AudioService().player.androidAudioSessionId;
+    if (sessionId != null && sessionId > 0) {
+      await attachToSession(sessionId);
     }
   }
 
@@ -227,11 +252,16 @@ class EqualizerService extends ChangeNotifier {
 
   Future<void> _sendBandsToNative() async {
     try {
-      await _channel.invokeMethod('setEqualizerBands', {
+      final sid = AudioService().player.androidAudioSessionId ?? 0;
+      final ok = await _channel.invokeMethod<bool>('setEqualizerBands', {
+        'sessionId': sid,
         'enabled': _enabled,
         'bands': _bands,
         'bassBoost': _bassBoost,
       });
+      if (ok != true && sid > 0) {
+        await attachToSession(sid);
+      }
     } catch (e) {
       debugPrint('Error sending equalizer bands: $e');
     }

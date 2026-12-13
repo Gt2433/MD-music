@@ -21,7 +21,9 @@ import 'lyrics_sheet.dart';
 import 'equalizer_sheet.dart';
 import 'sleep_timer_sheet.dart';
 import '../services/equalizer_service.dart';
+import '../services/dj_service.dart';
 import '../services/sleep_timer_service.dart';
+import '../screens/dj_mode_screen.dart';
 
 class NowPlayingSheet extends StatefulWidget {
   const NowPlayingSheet({super.key});
@@ -433,7 +435,7 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
                     const Spacer(flex: 1),
 
                     // Bottom Row: Separated standalone buttons
-                    // LEFT: Playlist Queue | RIGHT: Speed & Pitch
+                    // LEFT: Playlist Queue | CENTER: Lyrics | RIGHT: Speed & Pitch
                     Directionality(
                       textDirection: TextDirection.ltr,
                       child: Padding(
@@ -706,6 +708,46 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
                         onTap: () {
                           Navigator.pop(ctx);
                           EqualizerSheet.show(context);
+                        },
+                      ),
+                      Divider(color: AppTheme.dividerColor, height: 1, indent: 56),
+                      ListTile(
+                        leading: Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: AppTheme.accentColor.withOpacity(0.14),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Icon(Icons.disc_full_rounded,
+                              color: AppTheme.accentColor, size: 20),
+                        ),
+                        title: Text(
+                          LanguageService().t('dj_mode'),
+                          style: TextStyle(
+                              color: AppTheme.textPrimary,
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w600),
+                        ),
+                        subtitle: Text(
+                          DjService().enabled
+                              ? LanguageService().t('dj_status_on')
+                              : LanguageService().t('dj_status_off'),
+                          style: TextStyle(
+                            color: DjService().enabled
+                                ? AppTheme.accentColor
+                                : AppTheme.textSecondary,
+                            fontSize: 11.5,
+                          ),
+                        ),
+                        trailing: Icon(
+                            LanguageService().isRtl
+                                ? Icons.chevron_left_rounded
+                                : Icons.chevron_right_rounded,
+                            color: AppTheme.textSecondary,
+                            size: 20),
+                        onTap: () {
+                          Navigator.pop(ctx);
+                          DjModeScreen.show(context);
                         },
                       ),
                       Divider(color: AppTheme.dividerColor, height: 1, indent: 56),

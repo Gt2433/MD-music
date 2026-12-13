@@ -7,12 +7,14 @@ import android.content.Context
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Intent
+import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
+import android.media.MediaPlayer
 import android.media.MediaScannerConnection
 import android.media.RingtoneManager
 import android.net.Uri
@@ -32,6 +34,7 @@ import android.view.Display
 import android.view.KeyEvent
 import android.view.WindowManager
 import com.ryanheise.audioservice.AudioServiceActivity
+import io.flutter.FlutterInjector
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
@@ -47,7 +50,11 @@ import java.util.concurrent.TimeUnit
 class MainActivity : AudioServiceActivity() {
     private val CHANNEL = "com.mbd.music/artwork"
     private val VOLUME_CHANNEL = "com.mbd.music/volume"
+    private val SFX_CHANNEL = "com.mbd.music/sfx"
     private var volumeChannel: MethodChannel? = null
+    private var sfxChannel: MethodChannel? = null
+    private var sfxPlayer: MediaPlayer? = null
+    private var activeSfxId: String? = null
     private var equalizer: Equalizer? = null
     private var bassBoost: BassBoost? = null
     private var virtualizer: Virtualizer? = null
@@ -155,6 +162,80 @@ class MainActivity : AudioServiceActivity() {
                 }
             }
         }
+        sfxChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SFX_CHANNEL).apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "playSfx" -> {
+                        val assetPath = call.argument<String>("assetPath")
+                        val id = call.argument<String>("id")
+                        val vol = (call.argument<Number>("volume")?.toDouble() ?: 1.0).toFloat().coerceIn(0.0f, 1.0f)
+                        if (assetPath == null || id == null) {
+                            result.success(false)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            try { sfxPlayer?.stop() } catch (_: Exception) {}
+                            try { sfxPlayer?.release() } catch (_: Exception) {}
+                            sfxPlayer = null
+
+                            val lookupKey = FlutterInjector.instance().flutterLoader().getLookupKeyForAsset(assetPath)
+                            val afd = assets.openFd(lookupKey)
+                            val player = MediaPlayer()
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                                player.setAudioAttributes(
+                                    AudioAttributes.Builder()
+                                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                                        .build()
+                                )
+                            } else {
+                                @Suppress("DEPRECATION")
+                                player.setAudioStreamType(AudioManager.STREAM_MUSIC)
+                            }
+                            player.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                            afd.close()
+                            player.prepare()
+                            player.setVolume(vol, vol)
+                            activeSfxId = id
+                            player.setOnCompletionListener { mp ->
+                                val completedId = activeSfxId
+                                activeSfxId = null
+                                try { mp.release() } catch (_: Exception) {}
+                                if (sfxPlayer == mp) sfxPlayer = null
+                                runOnUiThread {
+                                    sfxChannel?.invokeMethod("onSfxCompleted", mapOf("id" to completedId))
+                                }
+                            }
+                            player.start()
+                            sfxPlayer = player
+                            result.success(true)
+                        } catch (e: Exception) {
+                            activeSfxId = null
+                            try { sfxPlayer?.release() } catch (_: Exception) {}
+                            sfxPlayer = null
+                            result.error("SFX_ERROR", e.localizedMessage, null)
+                        }
+                    }
+                    "stopSfx" -> {
+                        try { sfxPlayer?.stop() } catch (_: Exception) {}
+                        try { sfxPlayer?.release() } catch (_: Exception) {}
+                        sfxPlayer = null
+                        activeSfxId = null
+                        result.success(true)
+                    }
+                    "setSfxVolume" -> {
+                        val vol = (call.argument<Number>("volume")?.toDouble() ?: 1.0).toFloat().coerceIn(0.0f, 1.0f)
+                        try {
+                            sfxPlayer?.setVolume(vol, vol)
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.success(false)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
                 "openNotificationSettings" -> {
@@ -248,7 +329,7 @@ class MainActivity : AudioServiceActivity() {
                 "getPackageInfo" -> {
                     try {
                         val pInfo = packageManager.getPackageInfo(packageName, 0)
-                        val vName = pInfo.versionName ?: "2.0.0"
+                        val vName = pInfo.versionName ?: "2.1.0"
                         val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                             pInfo.longVersionCode
                         } else {
@@ -261,7 +342,7 @@ class MainActivity : AudioServiceActivity() {
                             "packageName" to packageName
                         ))
                     } catch (e: Exception) {
-                        result.success(mapOf("versionName" to "2.0.0", "versionCode" to 3L, "packageName" to packageName))
+                        result.success(mapOf("versionName" to "2.1.0", "versionCode" to 4L, "packageName" to packageName))
                     }
                 }
                 "installApk" -> {
@@ -278,25 +359,11 @@ class MainActivity : AudioServiceActivity() {
                     val bassStrength = call.argument<Int>("bassBoost") ?: 0
                     val bands = call.argument<List<Double>>("bands")
                     try {
-                        if (equalizer != null && currentSessionId != sessionId) {
-                            try { equalizer?.release() } catch (_: Exception) {}
-                            try { bassBoost?.release() } catch (_: Exception) {}
-                            try { virtualizer?.release() } catch (_: Exception) {}
-                            try { presetReverb?.release() } catch (_: Exception) {}
-                            equalizer = null
-                            bassBoost = null
-                            virtualizer = null
-                            presetReverb = null
-                        }
-                        if (sessionId > 0 && equalizer == null) {
-                            currentSessionId = sessionId
-                            equalizer = Equalizer(0, sessionId)
-                            bassBoost = BassBoost(0, sessionId)
-                        }
+                        ensureAudioEffects(sessionId, createAll = false)
                         equalizer?.enabled = enabled
                         if (bassBoost?.strengthSupported == true) {
                             bassBoost?.enabled = enabled && (bassStrength > 0)
-                            bassBoost?.setStrength(bassStrength.toShort())
+                            bassBoost?.setStrength(bassStrength.coerceIn(0, 1000).toShort())
                         }
                         if (equalizer != null && bands != null) {
                             val minRange = equalizer?.bandLevelRange?.get(0) ?: -1200
@@ -326,18 +393,113 @@ class MainActivity : AudioServiceActivity() {
                         result.success(mapOf("supported" to false, "error" to e.localizedMessage))
                     }
                 }
-                "setEqualizerBands" -> {
-                    val enabled = call.argument<Boolean>("enabled") ?: true
-                    val bands = call.argument<List<Double>>("bands")
-                    val bassStrength = call.argument<Int>("bassBoost") ?: 0
+                "applyDjEffects" -> {
+                    val sessionId = call.argument<Int>("sessionId") ?: currentSessionId
+                    val enabled = call.argument<Boolean>("enabled") ?: false
+                    val bassStrength = (call.argument<Number>("bassBoost")?.toInt() ?: 0).coerceIn(0, 1000)
+                    val virtualizerStrength = (call.argument<Number>("virtualizer")?.toInt() ?: 0).coerceIn(0, 1000)
+                    val reverbPresetIdx = (call.argument<Number>("reverbPreset")?.toInt() ?: 0).coerceIn(0, 6)
+                    val bands = call.argument<List<Number>>("bands")
+                    val pan = (call.argument<Number>("pan")?.toDouble() ?: 0.0).toFloat().coerceIn(-1.0f, 1.0f)
+                    val preGainDb = (call.argument<Number>("preGainDb")?.toDouble() ?: 0.0).toFloat().coerceIn(-12.0f, 12.0f)
+
                     try {
+                        ensureAudioEffects(sessionId, createAll = true)
+
+                        // 1. 5-band Equalizer (3-band DJ isolator mapped across hardware bands)
+                        equalizer?.enabled = enabled
+                        if (enabled && equalizer != null && bands != null) {
+                            val minRange = equalizer?.bandLevelRange?.get(0) ?: -1500
+                            val maxRange = equalizer?.bandLevelRange?.get(1) ?: 1500
+                            val numBands = equalizer?.numberOfBands?.toInt() ?: 0
+                            for (i in 0 until minOf(numBands, bands.size)) {
+                                val mB = (bands[i].toDouble() * 100).toInt().coerceIn(minRange.toInt(), maxRange.toInt()).toShort()
+                                equalizer?.setBandLevel(i.toShort(), mB)
+                            }
+                        }
+
+                        // 2. Bass Boost
+                        if (bassBoost?.strengthSupported == true) {
+                            bassBoost?.enabled = enabled && bassStrength > 0
+                            if (enabled && bassStrength > 0) {
+                                bassBoost?.setStrength(bassStrength.toShort())
+                            }
+                        }
+
+                        // 3. 3D Virtualizer
+                        if (virtualizer != null) {
+                            virtualizer?.enabled = enabled && virtualizerStrength > 0
+                            if (enabled && virtualizerStrength > 0 && virtualizer?.strengthSupported == true) {
+                                virtualizer?.setStrength(virtualizerStrength.toShort())
+                                try {
+                                    virtualizer?.forceVirtualizationMode(Virtualizer.VIRTUALIZATION_MODE_BINAURAL)
+                                } catch (_: Exception) {}
+                            }
+                        }
+
+                        // 4. Preset Reverb (0 = Off, 1..6 = SmallRoom..Plate)
+                        if (presetReverb != null) {
+                            val presetCode = when (reverbPresetIdx) {
+                                1 -> PresetReverb.PRESET_SMALLROOM
+                                2 -> PresetReverb.PRESET_MEDIUMROOM
+                                3 -> PresetReverb.PRESET_LARGEROOM
+                                4 -> PresetReverb.PRESET_MEDIUMHALL
+                                5 -> PresetReverb.PRESET_LARGEHALL
+                                6 -> PresetReverb.PRESET_PLATE
+                                else -> PresetReverb.PRESET_NONE
+                            }
+                            presetReverb?.enabled = enabled && reverbPresetIdx > 0
+                            if (enabled && reverbPresetIdx > 0) {
+                                presetReverb?.preset = presetCode
+                            }
+                        }
+
+                        // 5. Stereo Pan & Pre-Gain via DynamicsProcessing (API 28+)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && dynamicsProcessing != null) {
+                            val needsDp = enabled && (kotlin.math.abs(pan) > 0.01f || kotlin.math.abs(preGainDb) > 0.05f)
+                            dynamicsProcessing?.enabled = needsDp
+                            val leftDb = if (needsDp) (preGainDb + if (pan <= 0f) 0f else (-22f * pan)) else 0f
+                            val rightDb = if (needsDp) (preGainDb + if (pan >= 0f) 0f else (22f * pan)) else 0f
+                            try {
+                                val ch0 = dynamicsProcessing?.getChannelByChannelIndex(0)
+                                ch0?.inputGain = leftDb
+                                if (ch0 != null) dynamicsProcessing?.setChannelTo(0, ch0)
+
+                                val ch1 = dynamicsProcessing?.getChannelByChannelIndex(1)
+                                ch1?.inputGain = rightDb
+                                if (ch1 != null) dynamicsProcessing?.setChannelTo(1, ch1)
+                            } catch (_: Exception) {}
+                        }
+
+                        val minDb = (equalizer?.bandLevelRange?.get(0)?.toInt() ?: -1500) / 100.0
+                        val maxDb = (equalizer?.bandLevelRange?.get(1)?.toInt() ?: 1500) / 100.0
+                        result.success(mapOf(
+                            "supported" to true,
+                            "minDb" to minDb,
+                            "maxDb" to maxDb,
+                            "bassSupported" to (bassBoost?.strengthSupported == true),
+                            "virtualizerSupported" to (virtualizer?.strengthSupported == true),
+                            "reverbSupported" to (presetReverb != null),
+                            "panSupported" to (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && dynamicsProcessing != null)
+                        ))
+                    } catch (e: Exception) {
+                        result.success(mapOf("supported" to false, "error" to e.localizedMessage))
+                    }
+                }
+                "setEqualizerBands" -> {
+                    val sessionId = call.argument<Int>("sessionId") ?: currentSessionId
+                    val enabled = call.argument<Boolean>("enabled") ?: true
+                    val bands = call.argument<List<Number>>("bands")
+                    val bassStrength = (call.argument<Number>("bassBoost")?.toInt() ?: 0).coerceIn(0, 1000)
+                    try {
+                        ensureAudioEffects(sessionId, createAll = false)
                         equalizer?.enabled = enabled
                         if (equalizer != null && bands != null) {
                             val minRange = equalizer?.bandLevelRange?.get(0) ?: -1200
                             val maxRange = equalizer?.bandLevelRange?.get(1) ?: 1200
                             val numBands = equalizer?.numberOfBands?.toInt() ?: 0
                             for (i in 0 until minOf(numBands, bands.size)) {
-                                val mB = (bands[i] * 100).toInt().coerceIn(minRange.toInt(), maxRange.toInt()).toShort()
+                                val mB = (bands[i].toDouble() * 100).toInt().coerceIn(minRange.toInt(), maxRange.toInt()).toShort()
                                 equalizer?.setBandLevel(i.toShort(), mB)
                             }
                         }
@@ -345,7 +507,7 @@ class MainActivity : AudioServiceActivity() {
                             bassBoost?.enabled = enabled && (bassStrength > 0)
                             bassBoost?.setStrength(bassStrength.toShort())
                         }
-                        result.success(true)
+                        result.success(equalizer != null)
                     } catch (e: Exception) {
                         result.success(false)
                     }
@@ -416,24 +578,28 @@ class MainActivity : AudioServiceActivity() {
                 }
                 "setStereoPan" -> {
                     val pan = (call.argument<Number>("pan")?.toDouble() ?: 0.0).toFloat().coerceIn(-1.0f, 1.0f)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && dynamicsProcessing != null) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                         try {
-                            // Equal power panning curve in decibels (dB):
-                            // pan: -1.0 (Full Left)  -> Left:  0 dB, Right: -22 dB
-                            // pan:  0.0 (Center)     -> Left:  0 dB, Right:   0 dB
-                            // pan: +1.0 (Full Right) -> Left: -22 dB, Right:   0 dB
-                            val leftDb = if (pan <= 0f) 0f else (-22f * pan)
-                            val rightDb = if (pan >= 0f) 0f else (22f * pan)
+                            if (dynamicsProcessing == null && currentSessionId > 0) {
+                                ensureAudioEffects(currentSessionId, createAll = true)
+                            }
+                            if (dynamicsProcessing != null) {
+                                dynamicsProcessing?.enabled = kotlin.math.abs(pan) > 0.01f
+                                val leftDb = if (pan <= 0f) 0f else (-22f * pan)
+                                val rightDb = if (pan >= 0f) 0f else (22f * pan)
 
-                            val ch0 = dynamicsProcessing?.getChannelByChannelIndex(0)
-                            ch0?.inputGain = leftDb
-                            if (ch0 != null) dynamicsProcessing?.setChannelTo(0, ch0)
+                                val ch0 = dynamicsProcessing?.getChannelByChannelIndex(0)
+                                ch0?.inputGain = leftDb
+                                if (ch0 != null) dynamicsProcessing?.setChannelTo(0, ch0)
 
-                            val ch1 = dynamicsProcessing?.getChannelByChannelIndex(1)
-                            ch1?.inputGain = rightDb
-                            if (ch1 != null) dynamicsProcessing?.setChannelTo(1, ch1)
+                                val ch1 = dynamicsProcessing?.getChannelByChannelIndex(1)
+                                ch1?.inputGain = rightDb
+                                if (ch1 != null) dynamicsProcessing?.setChannelTo(1, ch1)
 
-                            result.success(true)
+                                result.success(true)
+                            } else {
+                                result.success(false)
+                            }
                         } catch (e: Exception) {
                             result.success(false)
                         }
@@ -509,6 +675,69 @@ class MainActivity : AudioServiceActivity() {
                 else -> {
                     result.notImplemented()
                 }
+            }
+        }
+    }
+
+    private fun ensureAudioEffects(sessionId: Int, createAll: Boolean) {
+        if (sessionId <= 0) return
+
+        if (currentSessionId != sessionId) {
+            try { equalizer?.release() } catch (_: Exception) {}
+            try { bassBoost?.release() } catch (_: Exception) {}
+            try { virtualizer?.release() } catch (_: Exception) {}
+            try { presetReverb?.release() } catch (_: Exception) {}
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                try { dynamicsProcessing?.release() } catch (_: Exception) {}
+            }
+            equalizer = null
+            bassBoost = null
+            virtualizer = null
+            presetReverb = null
+            dynamicsProcessing = null
+            currentSessionId = sessionId
+        }
+
+        // Re-create if audiofx control was lost on the current session
+        if (equalizer != null && equalizer?.hasControl() == false) {
+            try { equalizer?.release() } catch (_: Exception) {}
+            equalizer = null
+        }
+        if (bassBoost != null && bassBoost?.hasControl() == false) {
+            try { bassBoost?.release() } catch (_: Exception) {}
+            bassBoost = null
+        }
+
+        if (equalizer == null) {
+            try { equalizer = Equalizer(100, sessionId) } catch (_: Exception) {}
+        }
+        if (bassBoost == null) {
+            try { bassBoost = BassBoost(100, sessionId) } catch (_: Exception) {}
+        }
+
+        if (createAll) {
+            if (virtualizer != null && virtualizer?.hasControl() == false) {
+                try { virtualizer?.release() } catch (_: Exception) {}
+                virtualizer = null
+            }
+            if (presetReverb != null && presetReverb?.hasControl() == false) {
+                try { presetReverb?.release() } catch (_: Exception) {}
+                presetReverb = null
+            }
+            if (virtualizer == null) {
+                try { virtualizer = Virtualizer(100, sessionId) } catch (_: Exception) {}
+            }
+            if (presetReverb == null) {
+                try { presetReverb = PresetReverb(100, sessionId) } catch (_: Exception) {}
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && dynamicsProcessing == null) {
+                try {
+                    val builder = DynamicsProcessing.Config.Builder(
+                        DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
+                        2, false, 0, false, 0, false, 0, false
+                    )
+                    dynamicsProcessing = DynamicsProcessing(100, sessionId, builder.build())
+                } catch (_: Exception) {}
             }
         }
     }

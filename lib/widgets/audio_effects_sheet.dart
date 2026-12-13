@@ -5,6 +5,7 @@ import '../services/language_service.dart';
 import '../theme/app_theme.dart';
 import 'glass_dialog.dart';
 import 'equalizer_sheet.dart';
+import '../screens/dj_mode_screen.dart';
 
 void showAudioEffectsSheet(BuildContext context) {
   showGlassBottomSheet(
@@ -341,58 +342,68 @@ class AudioEffectsSheet extends StatelessWidget {
                     ),
                   ),
 
-                  // 4. "More Effects Coming Soon" placeholder card
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 12),
-                    decoration: BoxDecoration(
-                      color: AppTheme.cardColor.withOpacity(0.35),
+                  // DJ Mode Quick Button
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(
                       borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: AppTheme.cardBorder.withOpacity(0.35),
-                        style: BorderStyle.solid,
-                        width: 1,
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        Navigator.pop(context);
+                        DjModeScreen.show(context);
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        margin: const EdgeInsets.only(bottom: 10),
+                        decoration: BoxDecoration(
+                          color: accent.withOpacity(0.16),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: accent.withOpacity(0.5), width: 1.3),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(7),
+                              decoration: BoxDecoration(
+                                color: accent.withOpacity(0.24),
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(Icons.disc_full_rounded, color: accent, size: 20),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    LanguageService().t('dj_mode'),
+                                    style: TextStyle(
+                                      color: AppTheme.textPrimary,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    LanguageService().t('dj_mode_desc'),
+                                    style: TextStyle(
+                                      color: AppTheme.textSecondary,
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Icon(
+                              LanguageService().isRtl
+                                  ? Icons.chevron_left_rounded
+                                  : Icons.chevron_right_rounded,
+                              color: accent,
+                              size: 20,
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(7),
-                          decoration: BoxDecoration(
-                            color: Colors.amber.withOpacity(0.12),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(
-                            Icons.hourglass_top_rounded,
-                            color: Colors.amber,
-                            size: 18,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                LanguageService().t('audio_effects_coming_soon'),
-                                style: TextStyle(
-                                  color: AppTheme.textPrimary,
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                'Slowed + Reverb, Bass Boost, Nightcore...',
-                                style: TextStyle(
-                                  color: AppTheme.textSecondary.withOpacity(0.8),
-                                  fontSize: 11,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
                     ),
                   ),
                 ],

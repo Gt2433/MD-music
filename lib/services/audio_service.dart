@@ -43,11 +43,9 @@ class AudioService extends ChangeNotifier {
     });
   }
 
-  static final AndroidEqualizer _equalizer = AndroidEqualizer();
   static final AndroidLoudnessEnhancer _loudnessEnhancer = AndroidLoudnessEnhancer();
   static final AudioPipeline _pipeline = AudioPipeline(
     androidAudioEffects: [
-      _equalizer,
       _loudnessEnhancer,
     ],
   );
@@ -55,9 +53,19 @@ class AudioService extends ChangeNotifier {
   final OnAudioQuery _audioQuery = OnAudioQuery();
   final AudioPlayer _player = AudioPlayer(audioPipeline: _pipeline);
 
+  final StreamController<int> _sessionResyncController =
+      StreamController<int>.broadcast();
+  Stream<int> get onSessionEffectsResync => _sessionResyncController.stream;
+
+  void _emitSessionEffectsResync() {
+    final sid = _player.androidAudioSessionId;
+    if (sid != null && sid > 0) {
+      _sessionResyncController.add(sid);
+    }
+  }
+
   OnAudioQuery get audioQuery => _audioQuery;
   AudioPlayer get player => _player;
-  AndroidEqualizer get equalizer => _equalizer;
   AndroidLoudnessEnhancer get loudnessEnhancer => _loudnessEnhancer;
 
   List<SongModel> _allSongs = [];
@@ -108,9 +116,23 @@ class AudioService extends ChangeNotifier {
 
   double _playbackSpeed = 1.0;
   bool _linkPitchToSpeed = false;
+  double? _customPitch;
+  double _trackVolume = 1.0;
+  bool _djModeOverride = false;
+
+  Duration? _abLoopStart;
+  Duration? _abLoopEnd;
+  bool _abLoopEnabled = false;
+  bool _isSeekingAbLoop = false;
 
   double get playbackSpeed => _playbackSpeed;
   bool get linkPitchToSpeed => _linkPitchToSpeed;
+  double get currentPitch => _customPitch ?? (_linkPitchToSpeed ? _playbackSpeed : 1.0);
+  double get trackVolume => _trackVolume;
+  bool get djModeOverride => _djModeOverride;
+  Duration? get abLoopStart => _abLoopStart;
+  Duration? get abLoopEnd => _abLoopEnd;
+  bool get abLoopEnabled => _abLoopEnabled;
 
   Future<void> setPlaybackSpeed(double speed) async {
     _playbackSpeed = double.parse(speed.clamp(0.1, 3.0).toStringAsFixed(2));
@@ -125,8 +147,94 @@ class AudioService extends ChangeNotifier {
 
   Future<void> setLinkPitchToSpeed(bool link) async {
     _linkPitchToSpeed = link;
+    if (link) {
+      _customPitch = null;
+    }
     await _applyPitch();
     notifyListeners();
+  }
+
+  Future<void> setCustomPitch(double? pitch) async {
+    _customPitch = pitch == null
+        ? null
+        : double.parse(pitch.clamp(0.25, 2.5).toStringAsFixed(2));
+    if (_customPitch != null) {
+      _linkPitchToSpeed = false;
+    }
+    await _applyPitch();
+    notifyListeners();
+  }
+
+  Future<void> setTrackVolume(double volume) async {
+    _trackVolume = double.parse(volume.clamp(0.0, 1.0).toStringAsFixed(2));
+    _preMuteVolume = _trackVolume;
+    try {
+      if (!_isMutedForScrubbing) {
+        await _player.setVolume(_trackVolume);
+      }
+    } catch (e) {
+      debugPrint('Error setting track volume: $e');
+    }
+    notifyListeners();
+  }
+
+  Future<void> setDjLoudnessGain(double gainDb) async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    try {
+      final clamped = gainDb.clamp(0.0, 15.0);
+      if (clamped > 0.05) {
+        await _loudnessEnhancer.setEnabled(true);
+        await _loudnessEnhancer.setTargetGain(clamped);
+      } else {
+        await _loudnessEnhancer.setTargetGain(0.0);
+        await _loudnessEnhancer.setEnabled(false);
+      }
+    } catch (e) {
+      debugPrint('Error setting DJ loudness gain: $e');
+    }
+  }
+
+  Future<void> setDjModeOverride(bool active) async {
+    _djModeOverride = active;
+    if (!kIsWeb && Platform.isAndroid) {
+      try {
+        if (!active) {
+          await _loudnessEnhancer.setTargetGain(0.0);
+          await _loudnessEnhancer.setEnabled(false);
+          _customPitch = null;
+          await applyAudioEffect(_currentEffect);
+        }
+      } catch (e) {
+        debugPrint('Error toggling DJ mode override: $e');
+      }
+    }
+    notifyListeners();
+  }
+
+  Future<void> setAbLoop(Duration? start, Duration? end, {bool enabled = true}) async {
+    _abLoopStart = start;
+    _abLoopEnd = end;
+    _abLoopEnabled = enabled && start != null && end != null && end > start;
+    if (_abLoopEnabled && _player.position >= _abLoopEnd!) {
+      await _player.seek(_abLoopStart!);
+    }
+    notifyListeners();
+  }
+
+  void clearAbLoop() {
+    _abLoopStart = null;
+    _abLoopEnd = null;
+    _abLoopEnabled = false;
+    _isSeekingAbLoop = false;
+    notifyListeners();
+  }
+
+  Future<void> seekBy(Duration offset) async {
+    final dur = _player.duration ?? Duration.zero;
+    var target = _player.position + offset;
+    if (target < Duration.zero) target = Duration.zero;
+    if (dur > Duration.zero && target > dur) target = dur;
+    await _player.seek(target);
   }
 
   // -------------------------------------------------------------
@@ -229,25 +337,22 @@ class AudioService extends ChangeNotifier {
 
   Future<void> applyAudioEffect(String effectId) async {
     _currentEffect = effectId;
+    if (_djModeOverride) {
+      notifyListeners();
+      return;
+    }
     try {
       if (effectId == 'deep_echo') {
         if (!kIsWeb && Platform.isAndroid) {
           try {
-            await _equalizer.setEnabled(true);
-            final params = await _equalizer.parameters;
-            for (final band in params.bands) {
-              if (band.centerFrequency < 250) {
-                // Boost deep bass (+7.0 dB)
-                await band.setGain(7.0);
-              } else if (band.centerFrequency < 1000) {
-                // Warm lower mids (+2.0 dB)
-                await band.setGain(2.0);
-              } else if (band.centerFrequency > 4000) {
-                // Cavernous high-frequency softness (-2.0 dB)
-                await band.setGain(-2.0);
-              } else {
-                await band.setGain(0.0);
-              }
+            final sid = _player.androidAudioSessionId ?? 0;
+            if (sid > 0) {
+              await _artworkChannel.invokeMethod('setEqualizerBands', {
+                'sessionId': sid,
+                'enabled': true,
+                'bands': [7.0, 7.0, 2.0, 0.0, -2.0],
+                'bassBoost': 350,
+              });
             }
             await _loudnessEnhancer.setEnabled(true);
             await _loudnessEnhancer.setTargetGain(1.2);
@@ -257,14 +362,15 @@ class AudioService extends ChangeNotifier {
         }
         await _applyPitch();
       } else {
-        // 'none' - restore natural audio
+        // 'none' - restore natural loudness & pitch, and resync EqualizerService
         if (!kIsWeb && Platform.isAndroid) {
           try {
-            await _equalizer.setEnabled(false);
             await _loudnessEnhancer.setEnabled(false);
+            await _loudnessEnhancer.setTargetGain(0.0);
           } catch (_) {}
         }
         await _applyPitch();
+        _emitSessionEffectsResync();
       }
     } catch (e) {
       debugPrint('Error applying audio effect: $e');
@@ -274,7 +380,11 @@ class AudioService extends ChangeNotifier {
 
   Future<void> _applyPitch() async {
     try {
-      if (_currentEffect == 'deep_echo') {
+      if (_customPitch != null) {
+        await _player.setPitch(_customPitch!.clamp(0.25, 2.5));
+        return;
+      }
+      if (_currentEffect == 'deep_echo' && !_djModeOverride) {
         final base = _linkPitchToSpeed ? (_playbackSpeed * 0.91) : 0.91;
         await _player.setPitch(base.clamp(0.1, 3.0));
       } else {
@@ -325,6 +435,7 @@ class AudioService extends ChangeNotifier {
     // Synchronize current song when player advances or switches tracks
     // Priority: verify via source MediaItem tag (unique song ID) to prevent any index drift
     _player.sequenceStateStream.listen((sequenceState) {
+      final prevSongId = _currentSong?.id;
       final currentSource = sequenceState.currentSource;
       final tag = currentSource?.tag;
       if (tag is MediaItem) {
@@ -334,6 +445,9 @@ class AudioService extends ChangeNotifier {
           if (matchedIdx != -1) {
             _currentIndex = matchedIdx;
             _currentSong = _currentPlaylist[matchedIdx];
+            if (prevSongId != null && prevSongId != _currentSong?.id) {
+              clearAbLoop();
+            }
             _recordRecentlyPlayed(_currentSong!);
             notifyListeners();
             _syncActiveSongMediaItem(_currentSong!);
@@ -346,6 +460,9 @@ class AudioService extends ChangeNotifier {
       if (index != null && index >= 0 && index < _currentPlaylist.length) {
         _currentIndex = index;
         _currentSong = _currentPlaylist[index];
+        if (prevSongId != null && prevSongId != _currentSong?.id) {
+          clearAbLoop();
+        }
         _recordRecentlyPlayed(_currentSong!);
         notifyListeners();
         _syncActiveSongMediaItem(_currentSong!);
@@ -360,9 +477,20 @@ class AudioService extends ChangeNotifier {
       }
     });
 
-    // Position listener for last playback state tracking
+    // Position listener for last playback state tracking & DJ A-B Loop
     _player.positionStream.listen((pos) {
       _saveLastPlaybackState(pos);
+      if (_abLoopEnabled &&
+          _abLoopStart != null &&
+          _abLoopEnd != null &&
+          _abLoopEnd! > _abLoopStart! &&
+          pos >= _abLoopEnd! &&
+          !_isSeekingAbLoop) {
+        _isSeekingAbLoop = true;
+        _player.seek(_abLoopStart!).whenComplete(() {
+          _isSeekingAbLoop = false;
+        });
+      }
     });
 
     _player.durationStream.listen((_) {
@@ -918,6 +1046,7 @@ class AudioService extends ChangeNotifier {
       if (isPlaying) {
         await _player.play();
       }
+      _emitSessionEffectsResync();
     } catch (e) {
       debugPrint('Error rebuilding playlist source: $e');
     }
@@ -986,6 +1115,7 @@ class AudioService extends ChangeNotifier {
         await _applyPitch();
         await _player.play();
         _syncActiveSongMediaItem(song);
+        _emitSessionEffectsResync();
       } else {
         final sources = <AudioSource>[];
         for (final s in _currentPlaylist) {
@@ -1006,6 +1136,7 @@ class AudioService extends ChangeNotifier {
         await _applyPitch();
         await _player.play();
         _syncActiveSongMediaItem(song);
+        _emitSessionEffectsResync();
       }
     } catch (e) {
       debugPrint('Error playing song with playlist: $e');
@@ -1022,6 +1153,7 @@ class AudioService extends ChangeNotifier {
         await _applyPitch();
         await _player.play();
         _syncActiveSongMediaItem(song);
+        _emitSessionEffectsResync();
       } catch (e2) {
         debugPrint('Direct fallback error: $e2');
       }
@@ -1079,9 +1211,9 @@ class AudioService extends ChangeNotifier {
     if (_currentPlaylist.isEmpty && _allSongs.isEmpty) return;
 
     if (_player.playing) {
-      await _player.setVolume(0.3);
+      await _player.setVolume((_trackVolume * 0.3).clamp(0.0, 1.0));
       await Future.delayed(const Duration(milliseconds: 150));
-      await _player.setVolume(1.0);
+      await _player.setVolume(_trackVolume);
     }
 
     if (_player.hasNext) {
@@ -1112,9 +1244,9 @@ class AudioService extends ChangeNotifier {
     if (_currentPlaylist.isEmpty && _allSongs.isEmpty) return;
 
     if (_player.playing) {
-      await _player.setVolume(0.3);
+      await _player.setVolume((_trackVolume * 0.3).clamp(0.0, 1.0));
       await Future.delayed(const Duration(milliseconds: 150));
-      await _player.setVolume(1.0);
+      await _player.setVolume(_trackVolume);
     }
 
     // If played more than 3 seconds, restart current track
@@ -1237,6 +1369,7 @@ class AudioService extends ChangeNotifier {
       if (autoPlay) {
         await _player.play();
       }
+      _emitSessionEffectsResync();
     } catch (e) {
       debugPrint('Error reloading active playlist: $e');
     }

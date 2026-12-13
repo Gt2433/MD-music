@@ -47,4 +47,5 @@ app.*.map.json
 # Binaries and root screenshots
 *.apk
 *.mp3
+!assets/sfx/*.mp3
 /*.png

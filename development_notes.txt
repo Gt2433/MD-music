@@ -1,0 +1,204 @@
+====================================================================
+سجل الخطوات والتعديلات والأخطاء والملاحظات - مشروع mbd music
+====================================================================
+تاريخ الإنشاء: 2026-12-13
+آخر تحديث: 2026-12-13 16:18
+معرف التطبيق (Application ID): com.mbd.music.md_music
+جهاز الاختبار المتصل: RMX3834 (0N14608I221085DE) - Android 15 (API 35)
+
+--------------------------------------------------------------------
+1. الخطوات المنفذة
+--------------------------------------------------------------------
+[1] فحص الأجهزة المتصلة وتشغيل التطبيق لأول مرة (2026-12-13 15:00 - 15:16)
+- فحص الأجهزة: adb devices -l / flutter devices
+- في البداية لم يكن هناك هاتف متصل عبر USB (كان OPPO A77s متصلًا بالبلوتوث فقط).
+- بعد توصيل الهاتف RMX3834 وتفعيل تصحيح أخطاء USB ظهر الجهاز كـ `device`.
+- تم بناء `build\app\outputs\flutter-apk\app-debug.apk` خلال 254.7 ثانية، وتثبيته (`Success`) وتشغيله (`PID: 4544`).
+
+[2] إضافة وضع الديجي (DJ Mode) والتحكم الكامل بالصوت والأغنية (2026-12-13 16:10 - 16:18)
+أ) تطوير محرك الصوت الأصلي (Android Native DSP) في:
+   android\app\src\main\kotlin\com\mbd\music\md_music\MainActivity.kt
+   - إضافة الدالة `ensureAudioEffects` لإدارة ربط وإعادة تهيئة مؤثرات Android AudioFX عند تغير `sessionId`.
+   - إضافة قناة `applyDjEffects` للتحكم الفوري في:
+     * تضخيم الباس (`BassBoost`: 0 إلى 1000)
+     * المحيطية ثلاثية الأبعاد (`Virtualizer`: 0 إلى 1000)
+     * الصدى والقاعة (`PresetReverb`: مستويات 0 إلى 6 من إيقاف حتى Studio Plate)
+     * معادل الترددات الخماسي (`Equalizer`: ربط عوازل LOW / MID / HIGH + أزرار Kill)
+     * توازن الستيريو L/R (`DynamicsProcessing` على Android P+)
+
+ب) توسيع `AudioService` لدعم تحكم الديجي الكامل في:
+   lib\services\audio_service.dart
+   - إضافة التحكم المستقل بطبقة الصوت (`setCustomPitch`).
+   - إضافة تضخيم القوة (`setDjLoudnessGain`) عبر `AndroidLoudnessEnhancer` (حتى +12 dB).
+   - إضافة مستوى صوت المسار (`setTrackVolume` من 0% إلى 100%) مع مراعاة عدم كسره عند التنقل بين الأغاني.
+   - إضافة تكرار مقطع محدد A-B Loop (`setAbLoop` / `clearAbLoop`) مع مسح التكرار تلقائيًا عند تبديل الأغنية.
+   - إضافة القفز النسبي السريع `seekBy` (+/- 5s, 10s).
+   - إضافة `setDjModeOverride` لمنع تعارض `just_audio AndroidEqualizer` مع المعادل الأصلي عند تفعيل وضع الديجي، وإعادة مزامنة `EqualizerService` عند إيقاف الديجي.
+
+ج) إنشاء خدمة وضع الديجي `DjService` في:
+   lib\services\dj_service.dart
+   - إدارة جميع إعدادات الديجي وحفظها تلقائيًا في `dj_settings_v1.json` (مع debounce للكتابة).
+   - 7 أوضاع جاهزة (Presets): متوازن، كلوب DJ، باص فائق، بطيء + صدى، نايت كور، محيطي 8D، تركيز الإيقاع.
+   - 3-Band Isolator (LOW / MID / HIGH) مع أزرار كتم فوري (KILL).
+   - مؤثر دوران 8D التلقائي (`autoPan8d`) مع سرعة قابلة للتعديل.
+   - حفظ 4 نقاط قفز سريعة (Hot Cues) لكل أغنية على حدة.
+
+د) بناء واجهة الديجي وربطها بالتطبيق:
+   - إنشاء `lib\widgets\dj_mode_sheet.dart`:
+     * قرص فينيل تفاعلي (Jog Wheel) يدور مع التشغيل ويسمح بسحب الأغنية للأمام والخلف (Scrub/Scratch).
+     * شريط تقدم مباشر مع مؤشرات A-B Loop وأزرار تحكم كاملة (من البداية، -10s، -5s، السابق، تشغيل/إيقاف، التالي، +5s، +10s).
+     * لوحة 4 أزرار Hot Cues + أزرار A-B Loop (تحديد A/B أو 4s/8s تلقائي).
+     * منزلقات مع أزرار +/- للسرعة، طبقة الصوت، صوت المسار، الباس، الترددات، الصدى، المحيطية 3D، القوة Gain، وتوازن الستيريو + 8D.
+   - إضافة الترجمة باللغات (العربية، الإنجليزية، الفرنسية) في `lib\services\language_service.dart`.
+   - تهيئة `DjService().init()` في `lib\main.dart`.
+   - إضافة أزرار الوصول لوضع الديجي في:
+     * `lib\widgets\now_playing_sheet.dart` (زر مباشر في صف الأزرار السفلي + خيار في قائمة الثلاث نقاط)
+     * `lib\widgets\audio_effects_sheet.dart` (زر سريع لفتح وضع الديجي + إزالة بطاقة "قريباً" القديمة)
+     * `lib\widgets\landscape_vinyl_player.dart` (أيقونة وضع الديجي في الشريط العلوي)
+     * `lib\screens\settings_screen.dart` (ضمن قسم الصوت والمؤثرات)
+
+هـ) البناء والتثبيت والاختبار على الهاتف:
+   - `flutter analyze` على الملفات الـ 10 المعدلة والمضافة -> 0 أخطاء.
+   - `flutter build apk --debug` -> اكتمل بنجاح خلال 120.1 ثانية.
+   - `adb -s 0N14608I221085DE install -r build\app\outputs\flutter-apk\app-debug.apk` -> `Success`.
+   - تشغيل التطبيق والتحقق من `pidof com.mbd.music.md_music` (`PID: 13709`) وسجل `logcat *:E` (لا توجد أخطاء للتطبيق).
+
+[3] تحويل وضع الديجي إلى صفحة كاملة بالوضع الأفقي وتنظيف شاشة المشغل (2026-12-13 16:22 - 16:26)
+- إزالة أيقونة القرص (وضع الديجي) من الصف السفلي في `lib\widgets\now_playing_sheet.dart` وإعادته إلى 3 أزرار (قائمة التشغيل، الكلمات، السرعة).
+- الإبقاء على زر "وضع الديجي (DJ)" داخل قائمة الثلاث نقاط في `now_playing_sheet.dart`، بالإضافة إلى نافذة المؤثرات، الوضع الأفقي، والإعدادات.
+- استبدال النافذة السفلية `lib\widgets\dj_mode_sheet.dart` (تم حذفها) بشاشة كاملة بالوضع الأفقي `lib\screens\dj_mode_screen.dart`:
+  * التحويل التلقائي إلى الوضع الأفقي (`landscapeLeft` / `landscapeRight`) مع ملء الشاشة (`immersiveSticky`) عند الفتح، واستعادة الوضع السابق (`portraitUp` أو الأفقي) عند الإغلاق.
+  * تصميم من 3 أعمدة أفقية متوازنة:
+    1) عمود التحكم الكامل بالأغنية (قرص الفينيل التفاعلي، شريط التقدم، أزرار القفز والتشغيل، 4 Hot Cues، وتكرار A-B Loop).
+    2) عمود المكساج والباص (تضخيم الباس، عوازل LOW/MID/HIGH + KILL، السرعة، طبقة الصوت، وصوت المسار).
+    3) عمود الأوضاع الجاهزة والمؤثرات (Presets، الصدى، المحيطية 3D، القوة Gain، وتوازن الستيريو + 8D التلقائي).
+- التحقق على الهاتف بعد التعديل:
+  * `flutter analyze` على الملفات المعدلة -> `No issues found!`
+  * `flutter build apk --debug` -> اكتمل بنجاح خلال 86.9 ثانية.
+  * `adb install -r` -> `Success`، والتشغيل على `RMX3834` (`PID: 18649`) دون أخطاء في `logcat`.
+
+[4] إصلاح مشكلة توقف المعادل (Graphic Equalizer) عند إضافة/تحميل أغنية جديدة (2026-12-13 16:26 - 16:32)
+- التحقق على الهاتف بعد الإصلاح:
+  * `flutter analyze` -> `No issues found!`
+  * `flutter build apk --debug` -> اكتمل بنجاح خلال 135.0 ثانية.
+  * `adb install -r` -> `Success`، والتشغيل على `RMX3834` (`PID: 20309`) دون أخطاء في `logcat`.
+
+[5] إضافة أزرار المؤثرات الصوتية (SFX Pads) وصوت الزغاريد المقصوص بدقة (2026-12-13 16:40 - 16:45)
+- تحميل الصوت من يوتيوب (`https://www.youtube.com/watch?v=1__7A3AB52Y`) وفحص شدة الصوت (`silencedetect` + RMS):
+  * كان الصوت صامتًا تمامًا من `0.00s` إلى `14.55s`، وتبدأ الزغاريد الفعلية عند `14.58s` وتنتهي عند `23.02s`.
+- قص المقطع بدقة عبر `ffmpeg` (المدة الصافية `8.44s`، بدون أي صمت في البداية، مع معالجة توازن الصوت `loudnorm` وتلاشي ناعم للطرفين) وحفظه في:
+  `assets\sfx\zaghareed.mp3` (وتسجيل المجلد في `pubspec.yaml`).
+- إنشاء `lib\services\dj_sfx_service.dart`:
+  * يستخدم `AudioPlayer` مستقلًا مع تعطيل مقاطعة التركيز الصوتي (`handleInterruptions: false`, `androidApplyAudioAttributes: false`, `handleAudioSessionActivation: false`) ليمتزج الصوت فوق الأغنية الجارية دون إيقافها.
+  * دعم ضبط مستوى صوت المؤثرات وإيقافها فوريًا.
+- دمج لوحة أزرار المؤثرات الصوتية في `lib\screens\dj_mode_screen.dart` وإضافة الترجمات في `lib\services\language_service.dart`.
+- التحقق على الهاتف:
+  * `flutter analyze` -> `No issues found!`
+  * `flutter build apk --debug` -> `96.7s`
+  * `adb install -r` -> `Success`، والتشغيل على `RMX3834` (`PID: 22767`) دون أخطاء في `logcat`.
+
+[6] تصدير نسخة الإصدار النهائية Release APK (2026-12-13 16:59 - 17:07)
+- الأمر: `flutter build apk --release`
+- المدة: `451.8s`
+- النتيجة: تم بناء `build\app\outputs\flutter-apk\app-release.apk` بنجاح بحجم `75.5 MB` (`79,207,217` بايت).
+- تم نسخ نسخة جاهزة في المجلد الرئيسي للمشروع باسم: `MD_Music_v2.0.0.apk`.
+
+[7] ترقية الإصدار إلى v2.1.0+4، وبناء الإصدار النهائي، ورفعه على GitHub (2026-12-13 17:09 - 17:17)
+- تحديث رقم الإصدار إلى `2.1.0` (`+4`) في `pubspec.yaml`، `settings_screen.dart`، `app_update_service.dart`، `about_glass_dialog.dart`، و`MainActivity.kt` ليتوافق مع التحديث التلقائي داخل التطبيق.
+- تعديل `.gitignore` بإضافة `!assets/sfx/*.mp3` لضمان رفع ملف `assets/sfx/zaghareed.mp3` إلى المستودع.
+- `flutter analyze` -> `No issues found!`.
+- `flutter build apk --release` -> اكتمل خلال `394.0s` وتم حفظ `MD_Music_v2.1.0.apk` (`75.5 MB`).
+- رفع الكود على فرع `main` ونشر Release `v2.1.0` على `https://github.com/Gt2433/MD-music`.
+
+--------------------------------------------------------------------
+2. سجل الأخطاء وطرق إصلاحها
+--------------------------------------------------------------------
+[تحذير بناء #1] تحذير Kotlin Gradle Plugin أثناء assembleDebug
+- الوصف:
+  WARNING: Your app uses the following plugins that apply Kotlin Gradle Plugin (KGP): on_audio_query_android
+- الحالة: تحذير فقط، لم يؤثر على البناء أو التشغيل الحالي.
+
+[خطأ #1] أخطاء معرفات غير معرفة في `audio_service.dart` (أثناء `flutter analyze`)
+- الخطأ / الأعراض:
+  Undefined name '_loopStart' / '_loopEnd' في `lib\services\audio_service.dart` (الأسطر 485-491).
+- السبب:
+  تم تعريف الحقول باسم `_abLoopStart` و`_abLoopEnd` لكن مستمع `positionStream` كان يشير إلى `_loopStart` و`_loopEnd`.
+- كيف تم الإصلاح:
+  تعديل المستمع لاستخدام `_abLoopStart` و`_abLoopEnd`.
+- الملفات المعدلة: `lib\services\audio_service.dart`
+- نتيجة الاختبار بعد الإصلاح: اختفت الأخطاء بالكامل في `flutter analyze`.
+
+[خطأ #2] استخدام خاصية غير موجودة في `LanguageService` داخل `dj_service.dart`
+- الخطأ / الأعراض:
+  The getter 'effectiveLanguageCode' isn't defined for the type 'LanguageService' في `lib\services\dj_service.dart` (السطران 46 و 219).
+- السبب:
+  الاسم الصحيح للخاصية في `LanguageService` هو `activeLanguageCode` وليس `effectiveLanguageCode`.
+- كيف تم الإصلاح:
+  استبدال `effectiveLanguageCode` بـ `activeLanguageCode` في `displayName` و`reverbLabel`.
+- الملفات المعدلة: `lib\services\dj_service.dart`
+- نتيجة الاختبار بعد الإصلاح: اختفى الخطأ ونجح `flutter analyze` بـ 0 أخطاء.
+
+[ملاحظة تقنية / تحسين وقائي #3] تفعيل `DynamicsProcessing` عند استخدام `setStereoPan`
+- المشكلة المحتملة:
+  في `MainActivity.kt` كانت الدالة `setStereoPan` لا تفعّل `dynamicsProcessing.enabled` ولا تنشئ `dynamicsProcessing` إذا لم يتم استدعاء `setSpatial8D` قبلها.
+- الإصلاح:
+  تحديث `setStereoPan` ليقوم باستدعاء `ensureAudioEffects` عند الحاجة وتفعيل `dynamicsProcessing?.enabled` تلقائيًا عند وجود انحراف Pan عن المركز.
+- الملفات المعدلة: `android\app\src\main\kotlin\com\mbd\music\md_music\MainActivity.kt`
+
+[ملاحظة تقنية / تحسين وقائي #4] منع تداخل معادل `EqualizerService` و`just_audio` مع وضع الديجي
+- المشكلة المحتملة:
+  وجود معادلين (`AndroidEqualizer` من `just_audio` + `Equalizer` الأصلي في `MainActivity.kt`) على نفس `sessionId` قد يسبب تضاربًا في القيم.
+- الإصلاح:
+  إضافة `djModeOverride` في `AudioService` لتسليم التحكم بالكامل إلى Android AudioFX أثناء تشغيل وضع الديجي، ومنع `EqualizerService.attachToSession` من الكتابة فوقه، مع إعادة مزامنة `EqualizerService().resync()` و`AudioEffectsService` فور إيقاف وضع الديجي.
+
+[ملاحظة تحليل #5] إزالة استيراد غير مستخدم في `dj_mode_screen.dart`
+- الخطأ / الملاحظة:
+  `unnecessary_import` لـ `dart:ui` في `lib\screens\dj_mode_screen.dart:2`.
+- كيف تم الإصلاح:
+  حذف `import 'dart:ui';` لأن عناصره متوفرة عبر `material.dart`.
+- نتيجة التحقق: `flutter analyze` أعاد `No issues found!`.
+
+[خطأ #6] توقف ميزة Graphic Equalizer عند إضافة/تحميل أغنية جديدة والحاجة لحذف بيانات التطبيق
+- الخطأ / الأعراض:
+  بعد تفعيل Graphic Equalizer، يعمل بشكل طبيعي، لكن عند تحميل أو تشغيل أغنية جديدة (أو إعادة بناء قائمة التشغيل `setAudioSource`) يتوقف المعادل عن العمل ولا يعود إلا بعد حذف بيانات التطبيق (`equalizer_settings_v1.json`).
+- الأسباب الجذرية المكتشفة:
+  1) تعارض معادلين على نفس `audioSessionId`: كان `AudioService` يضع `AndroidEqualizer` داخل `AudioPipeline` (بأولوية 0) مع أن `MainActivity.kt` ينشئ `Equalizer(0, sessionId)` منفصلًا؛ وعند تشغيل أغنية جديدة أو تهيئة `AudioEffectsService` (`_equalizer.setEnabled(false)`) كان معادل `just_audio` يعطّل المعادل الأصلي أو يسحب التحكم منه.
+  2) `setEqualizerBands` في `MainActivity.kt` لم يكن يمرر `sessionId` أو يتحقق من `hasControl()`، وإذا لم يتغير `sessionId` عند `setAudioSource` لا يعيد `androidAudioSessionIdStream` الإرسال تلقائيًا.
+  3) عدم التحقق من صحة مصفوفة `bands` المحفوظة في `equalizer_settings_v1.json` عند الإقلاع.
+- كيف تم الإصلاح:
+  1) إزالة `AndroidEqualizer` من `AudioPipeline` في `lib\services\audio_service.dart` ليبقى `MainActivity.kt` المالك الوحيد لمعادل الصوت، مع تحويل مؤثر `deep_echo` لاستخدام `setEqualizerBands` الأصلي وإعادة مزامنة `EqualizerService` عند إيقافه.
+  2) رفع أولوية مؤثرات Android AudioFX إلى `100` في `MainActivity.kt` وإضافة فحص `hasControl()` في `ensureAudioEffects` لإعادة الإنشاء تلقائيًا عند فقدان التحكم، وتمرير `sessionId` في `setEqualizerBands`.
+  3) إضافة بث `onSessionEffectsResync` في `AudioService` عند كل `playSong` / `_rebuildPlaylistSourcePreservingCurrent` / `_loadActivePlaylist` ليستجيب له `EqualizerService` و`DjService` فورًا، مع التحقق من صحة `bands` (5 قيم صالحة) عند قراءة `equalizer_settings_v1.json` وإعادة المحاولة بـ `attachToSession` إذا لزم.
+- الملفات المعدلة:
+  `android\app\src\main\kotlin\com\mbd\music\md_music\MainActivity.kt`
+  `lib\services\audio_service.dart`
+  `lib\services\equalizer_service.dart`
+  `lib\services\dj_service.dart`
+- نتيجة التحقق: `flutter analyze` بدون أخطاء، وتم البناء والتثبيت والتشغيل على الهاتف `RMX3834` بنجاح.
+
+[خطأ #7] عدم اشتغال صوت زر المؤثرات (SFX) بسبب قيد `just_audio_background`
+- الخطأ / الأعراض:
+  عند النقر على زر "زغاريد" في وضع الديجي لا يخرج الصوت، وأظهر `logcat` الرسالة:
+  `PlatformException(error, just_audio_background supports only a single player instance, null, null)`
+- السبب:
+  كان `DjSfxService` ينشئ مشغل `AudioPlayer` ثانيًا عبر `just_audio`، بينما إضافة `just_audio_background` تمنع إنشاء أكثر من مشغل `just_audio` واحد في التطبيق.
+- كيف تم الإصلاح:
+  إنشاء قناة أصلية مستقلة `com.mbd.music/sfx` في `MainActivity.kt` تستخدم `android.media.MediaPlayer` الأصلي لتحميل ملفات `assets/sfx/*` عبر `FlutterInjector` بدون طلب Audio Focus، ليمتزج الصوت فورًا فوق الأغنية الجارية دون إيقافها أو التعارض مع `just_audio_background`، مع ربط `DjSfxService` بهذه القناة.
+- الملفات المعدلة:
+  `android\app\src\main\kotlin\com\mbd\music\md_music\MainActivity.kt`
+  `lib\services\dj_sfx_service.dart`
+- نتيجة التحقق: `flutter analyze` (`No issues found!`)، وبناء وتثبيت وتشغيل ناجح على `RMX3834` (`PID: 27753`).
+
+--------------------------------------------------------------------
+3. الملاحظات العامة
+--------------------------------------------------------------------
+- جهاز الاختبار النشط: `RMX3834` (`0N14608I221085DE`) — Android 15 (API 35).
+- ميزة توازن الستيريو `DynamicsProcessing` تتطلب Android 9 (API 28+) وتعمل بالكامل على الهاتف الحالي (API 35).
+- ملف إعدادات الديجي ونقاط القفز السريع (Hot Cues) يُحفظ محليًا في `dj_settings_v1.json`.
+- في `flutter analyze` تظهر ملاحظة `info` قديمة في `lib\main.dart:140` (`use_null_aware_elements`) غير مرتبطة بالتعديل الحالي.
+- تنبيه Flutter المعتاد عند البناء: 49 حزمة لها إصدارات أحدث غير متوافقة مع قيود `pubspec.yaml` الحالية، وهناك تحديث متاح لـ Flutter.
+
+--------------------------------------------------------------------
+4. سجل التعديلات القادمة
+--------------------------------------------------------------------
+(جاهز لإضافة أي تعديلات أو ميزات جديدة قادمة)
