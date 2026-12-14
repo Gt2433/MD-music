@@ -438,6 +438,10 @@ class LanguageService {
       'open_source_licenses': 'تراخيص المصادر المفتوحة',
       'licenses_subtitle': 'عرض حزم وتراخيص البرمجيات المستخدمة',
       'copyright': '© 2026 MD Music. جميع الحقوق محفوظة.',
+      'app_users_title': 'مستخدمو التطبيق',
+      'app_users_sub': 'إجمالي الأجهزة النشطة',
+      'app_users_count': '{count} مستخدم',
+      'mandatory_update_notice': 'تحديث إجباري • يجب التحديث لآخر إصدار لمتابعة استخدام التطبيق',
 
       // Privacy Policy Details
       'offline_guarantee_title': 'تطبيق موسيقى أوفلاين 100%',
@@ -450,6 +454,8 @@ class LanguageService {
       'policy_item3_desc': 'تُستخدم الصلاحيات حصراً لقراءة ملفات الصوت المحفوظة على جهازك لتشغيلها.',
       'policy_item4_title': 'تخزين آمن ومحلي',
       'policy_item4_desc': 'تعديلاتك (كالألبومات والمفضلة) تُحفظ محلياً على جهازك فقط وتُحذف بحذف التطبيق.',
+      'policy_item5_title': 'إحصائيات استخدام مجهولة',
+      'policy_item5_desc': 'قد يجمع التطبيق إحصائيات استخدام مجهولة الهوية (مثل عدد المستخدمين النشطين وإصدار التطبيق) دون أي بيانات شخصية أو حسابات.',
 
       // Reset
       'reset_all_settings': 'إعادة ضبط الإعدادات الافتراضية',
@@ -1044,6 +1050,10 @@ class LanguageService {
       'open_source_licenses': 'Open Source Licenses',
       'licenses_subtitle': 'View software packages and open source licenses',
       'copyright': '© 2026 MD Music. All rights reserved.',
+      'app_users_title': 'App Users',
+      'app_users_sub': 'Total active installations',
+      'app_users_count': '{count} users',
+      'mandatory_update_notice': 'Mandatory Update • Please update to the latest version to continue',
 
       // Privacy Policy Details
       'offline_guarantee_title': '100% Offline Music Player',
@@ -1056,6 +1066,8 @@ class LanguageService {
       'policy_item3_desc': 'Permissions are exclusively used to read local audio files saved on your device for playback.',
       'policy_item4_title': 'Secure & Local Storage',
       'policy_item4_desc': 'Your preferences (custom albums, favorites) are stored locally on your device only.',
+      'policy_item5_title': 'Anonymous Usage Statistics',
+      'policy_item5_desc': 'The app may collect anonymous usage metrics (such as active user counts and app version) without any personal data or accounts.',
 
       // Reset
       'reset_all_settings': 'Reset All Settings',
@@ -1650,6 +1662,10 @@ class LanguageService {
       'open_source_licenses': 'Licences open source',
       'licenses_subtitle': 'Afficher les packages logiciels et licences libres',
       'copyright': '© 2026 MD Music. Tous droits réservés.',
+      'app_users_title': 'Utilisateurs de l\'app',
+      'app_users_sub': 'Total d\'installations actives',
+      'app_users_count': '{count} utilisateurs',
+      'mandatory_update_notice': 'Mise à jour obligatoire • Mettez à jour pour continuer',
 
       // Privacy Policy Details
       'offline_guarantee_title': 'Lecteur de musique 100% hors-ligne',
@@ -1662,6 +1678,8 @@ class LanguageService {
       'policy_item3_desc': 'Les autorisations sont strictement utilisées pour lire vos fichiers audio locaux stockés sur l\'appareil.',
       'policy_item4_title': 'Stockage sécurisé et local',
       'policy_item4_desc': 'Vos préférences (albums personnalisés, favoris) sont enregistrées localement sur votre téléphone uniquement.',
+      'policy_item5_title': 'Statistiques d\'utilisation anonymes',
+      'policy_item5_desc': 'L\'application peut collecter des statistiques d\'utilisation anonymes (nombre d\'utilisateurs actifs, version) sans aucune donnée personnelle ni compte.',
 
       // Reset
       'reset_all_settings': 'Réinitialiser tous les paramètres',

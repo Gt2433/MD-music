@@ -1,0 +1,149 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Firebase Project: md-music-cdd5e
+// Database: Standard Edition (default)
+// Auth Model: Unauthenticated / anonymous music player app (no Firebase Auth accounts)
+//
+// Collection: installs
+// Document ID: {installId} (persistent device-generated UUIDv4, 20-64 hex/hyphen chars,
+//              matching ^[0-9a-fA-F-]{20,64}$)
+// Fields:
+//   - platform: string (required, immutable, one of ['android', 'ios', 'web', 'windows'])
+//   - version: string (required, length 1..32)
+//   - createdAt: timestamp (required, immutable, must equal request.time on create)
+//   - lastSeenAt: timestamp (required, must equal request.time on create and update)
+// Access:
+//   - read (get, list): denied
+//   - create: allowed once per non-existent valid installId with valid schema & server timestamps
+//   - update: allowed for valid installId with valid schema, immutable platform & createdAt,
+//             and lastSeenAt == request.time
+//   - delete: denied
+//
+// Collection: app_meta
+// Document ID: stats (singleton metadata document)
+// Fields:
+//   - totalUsers: int (required, == 1 on create, == resource.data.totalUsers + 1 on update)
+//   - updatedAt: timestamp (required, must equal request.time on create and update)
+// Access:
+//   - get: public (non-PII aggregate user count displayed in Settings -> About)
+//   - list: denied
+//   - create: allowed only when document does not exist, totalUsers == 1, updatedAt == request.time
+//   - update: allowed only when totalUsers increments by exactly +1 and updatedAt == request.time
+//   - delete: denied
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Validate required fields exist
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that the document contains only the allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate string length within inclusive bounds
+    function validStringLength(field, minLen, maxLen) {
+      return request.resource.data[field] is string &&
+        request.resource.data[field].size() >= minLen &&
+        request.resource.data[field].size() <= maxLen;
+    }
+
+    // Validate that immutable fields have not changed on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    // Validate install document ID (UUIDv4-style hex/hyphen string, 20..64 chars)
+    function isValidInstallId(installId) {
+      return installId is string &&
+        installId.matches('^[0-9a-fA-F-]{20,64}$');
+    }
+
+    // Validate supported client platform enum
+    function isValidPlatform(platform) {
+      return platform is string &&
+        platform in ['android', 'ios', 'web', 'windows'];
+    }
+
+    // Validate install document schema and field bounds (used in both create and update)
+    function isValidInstall(data) {
+      return hasOnlyAllowedFields(['platform', 'version', 'createdAt', 'lastSeenAt']) &&
+        hasRequiredFields(['platform', 'version', 'createdAt', 'lastSeenAt']) &&
+        isValidPlatform(data.platform) &&
+        validStringLength('version', 1, 32) &&
+        data.createdAt is timestamp &&
+        data.lastSeenAt is timestamp &&
+        data.lastSeenAt == request.time;
+    }
+
+    // Validate app_meta/stats document schema and field types (used in both create and update)
+    function isValidAppStats(data) {
+      return hasOnlyAllowedFields(['totalUsers', 'updatedAt']) &&
+        hasRequiredFields(['totalUsers', 'updatedAt']) &&
+        data.totalUsers is int &&
+        data.totalUsers >= 1 &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Anonymous device installation heartbeats (write-only for clients, no reads or deletes)
+    match /installs/{installId} {
+      allow read: if false;
+
+      allow create: if !exists(/databases/$(database)/documents/installs/$(installId)) &&
+        isValidInstallId(installId) &&
+        isValidInstall(request.resource.data) &&
+        request.resource.data.createdAt == request.time;
+
+      allow update: if isValidInstallId(installId) &&
+        isValidInstall(request.resource.data) &&
+        areImmutableFieldsUnchanged(['platform', 'createdAt']) &&
+        request.resource.data.platform == resource.data.platform &&
+        request.resource.data.createdAt == resource.data.createdAt;
+
+      allow delete: if false;
+    }
+
+    // Aggregate app statistics singleton (public single-doc get for totalUsers; strictly monotonic +1 updates)
+    match /app_meta/stats {
+      allow get: if true;
+      allow list: if false;
+
+      allow create: if !exists(/databases/$(database)/documents/app_meta/stats) &&
+        isValidAppStats(request.resource.data) &&
+        request.resource.data.totalUsers == 1;
+
+      allow update: if isValidAppStats(request.resource.data) &&
+        resource.data.totalUsers is int &&
+        request.resource.data.totalUsers == resource.data.totalUsers + 1;
+
+      allow delete: if false;
+    }
+
+    // Default deny catch-all for any other paths or subcollections
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

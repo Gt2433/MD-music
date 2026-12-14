@@ -112,14 +112,21 @@ class _VolumeHudState extends State<VolumeHud> with SingleTickerProviderStateMix
             } else if (percentage <= 35) {
               accentColor = const Color(0xFF26E07F);
               volumeIcon = Icons.volume_down_rounded;
-            } else {
+            } else if (percentage <= 100) {
               accentColor = AppTheme.accentColor;
+              volumeIcon = Icons.volume_up_rounded;
+            } else if (percentage <= 200) {
+              accentColor = const Color(0xFFFF9100);
+              volumeIcon = Icons.volume_up_rounded;
+            } else {
+              accentColor = const Color(0xFFFF3D00);
               volumeIcon = Icons.volume_up_rounded;
             }
 
-            // Compact, elegant capsule width
-            final capsuleWidth = (screenWidth * 0.60).clamp(215.0, 255.0);
+            // Compact, elegant capsule width (fits up to 300% cleanly)
+            final capsuleWidth = (screenWidth * 0.64).clamp(225.0, 275.0);
             final targetTop = (topPadding > 0 ? topPadding + 10.0 : 22.0);
+            final barFraction = VolumeService.ratioToBarFraction(volume);
 
             return IgnorePointer(
               ignoring: !isVisible,
@@ -254,11 +261,12 @@ class _VolumeHudState extends State<VolumeHud> with SingleTickerProviderStateMix
                                               onHorizontalDragUpdate: (details) {
                                                 final trackWidth = trackConstraints.maxWidth;
                                                 if (trackWidth > 0) {
-                                                  final deltaFraction =
-                                                      details.delta.dx / trackWidth;
-                                                  final rawNext =
-                                                      (volume + deltaFraction).clamp(0.0, 1.0);
-                                                  volumeService.setVolume(rawNext);
+                                                  final fraction = (details.localPosition.dx /
+                                                          trackWidth)
+                                                      .clamp(0.0, 1.0);
+                                                  final pct = VolumeService
+                                                      .barFractionToPercentage(fraction);
+                                                  volumeService.setVolume(pct / 100.0);
                                                 }
                                               },
                                               onTapDown: (details) {
@@ -267,7 +275,9 @@ class _VolumeHudState extends State<VolumeHud> with SingleTickerProviderStateMix
                                                   final fraction = (details.localPosition.dx /
                                                           trackWidth)
                                                       .clamp(0.0, 1.0);
-                                                  volumeService.setVolume(fraction);
+                                                  final pct = VolumeService
+                                                      .barFractionToPercentage(fraction);
+                                                  volumeService.setVolume(pct / 100.0);
                                                 }
                                               },
                                               child: Container(
@@ -284,15 +294,15 @@ class _VolumeHudState extends State<VolumeHud> with SingleTickerProviderStateMix
                                                   child: TweenAnimationBuilder<double>(
                                                     tween: Tween<double>(
                                                       begin: 0.0,
-                                                      end: volume.clamp(0.0, 1.0),
+                                                      end: barFraction,
                                                     ),
                                                     duration: const Duration(milliseconds: 160),
                                                     curve: Curves.easeOutCubic,
-                                                    builder: (context, animVolume, _) {
+                                                    builder: (context, animBar, _) {
                                                       return Stack(
                                                         children: [
                                                           FractionallySizedBox(
-                                                            widthFactor: animVolume,
+                                                            widthFactor: animBar,
                                                             child: Container(
                                                               decoration: BoxDecoration(
                                                                 gradient: LinearGradient(
@@ -313,6 +323,21 @@ class _VolumeHudState extends State<VolumeHud> with SingleTickerProviderStateMix
                                                               ),
                                                             ),
                                                           ),
+                                                          // 100% normal ceiling marker
+                                                          Positioned(
+                                                            left: trackConstraints.maxWidth *
+                                                                    VolumeService.normalBarSplit -
+                                                                0.75,
+                                                            top: 0,
+                                                            bottom: 0,
+                                                            child: Container(
+                                                              width: 1.5,
+                                                              color: (AppTheme.isDark
+                                                                      ? Colors.white
+                                                                      : Colors.black)
+                                                                  .withOpacity(0.35),
+                                                            ),
+                                                          ),
                                                         ],
                                                       );
                                                     },
@@ -325,15 +350,16 @@ class _VolumeHudState extends State<VolumeHud> with SingleTickerProviderStateMix
                                       ),
                                       const SizedBox(width: 8),
 
-                                      // 3. Crisp Percentage Text
+                                      // 3. Crisp Percentage Text (up to 300%)
                                       SizedBox(
-                                        width: 36,
+                                        width: 44,
                                         child: Text(
                                           '$percentage%',
+                                          maxLines: 1,
                                           textAlign: TextAlign.end,
                                           style: TextStyle(
                                             color: accentColor,
-                                            fontSize: 13.0,
+                                            fontSize: 12.5,
                                             fontWeight: FontWeight.w800,
                                             letterSpacing: -0.3,
                                           ),

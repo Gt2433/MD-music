@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "200765965278",
+    "project_id": "md-music-cdd5e",
+    "storage_bucket": "md-music-cdd5e.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:200765965278:android:3966eb31e7d28017b6134f",
+        "android_client_info": {
+          "package_name": "com.mbd.music.md_music"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBOJzamtck_JJPM7AtQHRb5JVN4cmUTz7c"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

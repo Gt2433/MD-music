@@ -329,7 +329,7 @@ class MainActivity : AudioServiceActivity() {
                 "getPackageInfo" -> {
                     try {
                         val pInfo = packageManager.getPackageInfo(packageName, 0)
-                        val vName = pInfo.versionName ?: "2.1.0"
+                        val vName = pInfo.versionName ?: "2.2.0"
                         val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                             pInfo.longVersionCode
                         } else {
@@ -342,7 +342,7 @@ class MainActivity : AudioServiceActivity() {
                             "packageName" to packageName
                         ))
                     } catch (e: Exception) {
-                        result.success(mapOf("versionName" to "2.1.0", "versionCode" to 4L, "packageName" to packageName))
+                        result.success(mapOf("versionName" to "2.2.0", "versionCode" to 5L, "packageName" to packageName))
                     }
                 }
                 "installApk" -> {

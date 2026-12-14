@@ -52,12 +52,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   }
 
   void _scheduleUpdateCheck() {
-    Future.delayed(const Duration(seconds: 4), () async {
+    Future.delayed(const Duration(milliseconds: 500), () async {
       if (!mounted) return;
       try {
         final release = await AppUpdateService().checkForUpdate();
         if (release != null && mounted) {
-          AppUpdateService.showUpdateDialog(context, release);
+          AppUpdateService.showUpdateDialog(
+            context,
+            release,
+            isMandatory: true,
+          );
         }
       } catch (_) {}
     });

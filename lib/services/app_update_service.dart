@@ -163,16 +163,19 @@ class AppUpdateService {
   static Future<void> showUpdateDialog(
     BuildContext context,
     AppReleaseInfo release, {
-    String currentVersion = '2.1.0',
+    String currentVersion = '2.2.0',
+    bool isMandatory = true,
   }) {
     return showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      isDismissible: true,
+      isDismissible: !isMandatory,
+      enableDrag: !isMandatory,
       builder: (ctx) => _UpdateDialogSheet(
         release: release,
         currentVersion: currentVersion,
+        isMandatory: isMandatory,
       ),
     );
   }
@@ -181,10 +184,12 @@ class AppUpdateService {
 class _UpdateDialogSheet extends StatefulWidget {
   final AppReleaseInfo release;
   final String currentVersion;
+  final bool isMandatory;
 
   const _UpdateDialogSheet({
     required this.release,
     required this.currentVersion,
+    this.isMandatory = true,
   });
 
   @override
@@ -365,8 +370,10 @@ class _UpdateDialogSheetState extends State<_UpdateDialogSheet> {
   Widget build(BuildContext context) {
     final accentColor = AppTheme.accentColor;
 
-    return Directionality(
-      textDirection: LanguageService().textDirection,
+    return PopScope(
+      canPop: !widget.isMandatory,
+      child: Directionality(
+        textDirection: LanguageService().textDirection,
       child: Container(
         decoration: BoxDecoration(
           color: AppTheme.surface,
@@ -580,16 +587,30 @@ class _UpdateDialogSheetState extends State<_UpdateDialogSheet> {
                 ),
               ),
               const SizedBox(height: 10),
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: Text(
-                  LanguageService().t('remind_me_later'),
-                  style: TextStyle(
-                    color: AppTheme.textMuted,
-                    fontSize: 13,
+              if (!widget.isMandatory)
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: Text(
+                    LanguageService().t('remind_me_later'),
+                    style: TextStyle(
+                      color: AppTheme.textMuted,
+                      fontSize: 13,
+                    ),
+                  ),
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    LanguageService().t('mandatory_update_notice'),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: AppTheme.errorColor,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-              ),
             ] else if (_state == _DownloadState.downloading) ...[
               OutlinedButton(
                 style: OutlinedButton.styleFrom(
@@ -655,6 +676,7 @@ class _UpdateDialogSheetState extends State<_UpdateDialogSheet> {
             ],
           ],
         ),
+      ),
       ),
     );
   }

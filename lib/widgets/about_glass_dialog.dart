@@ -4,13 +4,14 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../theme/app_theme.dart';
 import '../services/language_service.dart';
+import '../services/user_stats_service.dart';
 
 /// Shows a rich glassmorphic About modal dialog featuring the app icon,
 /// name, version, developer info (Mohammed Bahayou), and official social links.
 Future<void> showAboutGlassDialog(
   BuildContext context, {
-  String versionName = '2.1.0',
-  int versionCode = 4,
+  String versionName = '2.2.0',
+  int versionCode = 5,
 }) {
   return showGeneralDialog(
     context: context,
@@ -43,8 +44,8 @@ class AboutGlassDialog extends StatelessWidget {
 
   const AboutGlassDialog({
     super.key,
-    this.versionName = '2.1.0',
-    this.versionCode = 4,
+    this.versionName = '2.2.0',
+    this.versionCode = 5,
   });
 
   static const String _tiktokUrl =
@@ -276,6 +277,50 @@ class AboutGlassDialog extends StatelessWidget {
                             ],
                           ),
                         ),
+                      ),
+
+                      const SizedBox(height: 8),
+
+                      // Live App Users Count Badge
+                      ValueListenableBuilder<int?>(
+                        valueListenable: UserStatsService().totalUsers,
+                        builder: (context, count, _) {
+                          final label = count != null
+                              ? LanguageService()
+                                  .t('app_users_count')
+                                  .replaceAll('{count}', '$count')
+                              : '...';
+                          return Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: accentColor.withOpacity(0.12),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: accentColor.withOpacity(0.35),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.people_alt_rounded,
+                                  size: 14,
+                                  color: accentColor,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  label,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: accentColor,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
                       ),
 
                       // Divider

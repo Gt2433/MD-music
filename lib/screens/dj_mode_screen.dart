@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../services/analytics_service.dart';
 import '../services/audio_service.dart';
 import '../services/dj_service.dart';
 import '../services/dj_sfx_service.dart';
@@ -61,6 +62,7 @@ class _DjModeScreenState extends State<DjModeScreen>
     );
     _syncSpinState();
     _audio.addListener(_syncSpinState);
+    AnalyticsService().logDjModeOpened();
   }
 
   void _syncSpinState() {

@@ -9,15 +9,17 @@ class VolumeService {
   factory VolumeService() => _instance;
 
   static const MethodChannel _channel = MethodChannel('com.mbd.music/volume');
+  static const int maxPercentage = 300;
+  static const double normalBarSplit = 0.68;
 
   /// Custom stepped scale:
-  /// From 0 to 5, increments/decrements by 1 (0, 1, 2, 3, 4, 5).
-  /// Above 5, increments/decrements by 5 (5, 10, 15, ..., 100).
+  /// 0..5 by 1, 5..100 by 5, and above 100 by 50 (100, 150, 200, 250, 300).
   static const List<int> validLevels = [
-    0, 1, 2, 3, 4, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100
+    0, 1, 2, 3, 4, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75,
+    80, 85, 90, 95, 100, 150, 200, 250, 300,
   ];
 
-  final ValueNotifier<double> volume = ValueNotifier<double>(0.75); // 0.0 to 1.0 (corresponds to 0% to 100%)
+  final ValueNotifier<double> volume = ValueNotifier<double>(0.75); // 0.0 to 3.0 (0% to 300%)
   final ValueNotifier<bool> isVisible = ValueNotifier<bool>(false);
 
   Timer? _hideTimer;
@@ -27,18 +29,15 @@ class VolumeService {
   VolumeService._internal();
 
   int get currentPercentage => (volume.value * 100).round();
+  bool get isBoosted => currentPercentage > 100;
 
-  /// Calculates the next level when increasing volume:
-  /// 0 -> 1 -> 2 -> 3 -> 4 -> 5 -> 10 -> 15 -> ... -> 100
   static int getNextStepUp(int current) {
     for (final lvl in validLevels) {
       if (lvl > current) return lvl;
     }
-    return 100;
+    return maxPercentage;
   }
 
-  /// Calculates the next level when decreasing volume:
-  /// 100 -> 95 -> ... -> 10 -> 5 -> 4 -> 3 -> 2 -> 1 -> 0
   static int getNextStepDown(int current) {
     for (int i = validLevels.length - 1; i >= 0; i--) {
       if (validLevels[i] < current) return validLevels[i];
@@ -46,11 +45,10 @@ class VolumeService {
     return 0;
   }
 
-  /// Snaps any continuous ratio to the nearest valid step
   static int snapToNearestLevel(int rawPercentage) {
-    final clamped = rawPercentage.clamp(0, 100);
+    final clamped = rawPercentage.clamp(0, maxPercentage);
     int closest = validLevels.first;
-    int minDiff = 1000;
+    int minDiff = 10000;
     for (final lvl in validLevels) {
       final diff = (lvl - clamped).abs();
       if (diff < minDiff) {
@@ -61,43 +59,72 @@ class VolumeService {
     return closest;
   }
 
-  /// Maps the percentage level to exact acoustic gain for the player:
-  /// Level 1: Very weak / faint sound but audible ("هناك صوت ولكن ضعيف جدا")
-  /// Level 2: A bit louder ("و2 اقوى شوي")
-  /// Level 3: Louder ("3اقوى")
-  /// Level 4: Louder ("4 اقوى")
-  /// Level 5: Solid baseline ("والخامس")
-  /// Above 5: Steps of 5 up to 1.0
+  static double ratioToBarFraction(double volRatio) {
+    final pct = (volRatio * 100.0).clamp(0.0, maxPercentage.toDouble());
+    if (pct <= 100.0) {
+      return (pct / 100.0) * normalBarSplit;
+    }
+    return normalBarSplit + ((pct - 100.0) / 200.0) * (1.0 - normalBarSplit);
+  }
+
+  static int barFractionToPercentage(double fraction) {
+    final f = fraction.clamp(0.0, 1.0);
+    if (f <= normalBarSplit) {
+      return snapToNearestLevel(((f / normalBarSplit) * 100.0).round());
+    }
+    final boostFrac = (f - normalBarSplit) / (1.0 - normalBarSplit);
+    return snapToNearestLevel((100.0 + boostFrac * 200.0).round());
+  }
+
   static double toAcousticGain(int percentage) {
     if (percentage <= 0) return 0.0;
+    if (percentage >= 100) return 1.0;
     switch (percentage) {
       case 1:
-        return 0.025; // Clearly audible when close, delicate and faint
+        return 0.025;
       case 2:
-        return 0.050; // Slightly stronger
+        return 0.050;
       case 3:
-        return 0.080; // Noticeably stronger
+        return 0.080;
       case 4:
-        return 0.115; // Moderate soft
+        return 0.115;
       case 5:
-        return 0.160; // Solid baseline, from here on scales in steps of 5
+        return 0.160;
       default:
         return (0.160 + ((percentage - 5) / 95.0) * (1.0 - 0.160)).clamp(0.0, 1.0);
     }
+  }
+
+  /// Maps boosted volume (150% -> 300%) to hardware LoudnessEnhancer gain in dB.
+  static double toBoostDb(int percentage) {
+    if (percentage <= 100) return 0.0;
+    return (((percentage - 100) / 200.0) * 14.0).clamp(0.0, 14.0);
   }
 
   void init() {
     if (_initialized) return;
     _initialized = true;
 
-    // Load persisted volume if available
-    AppPreferences.getSavedVolume().then((saved) {
+    AppPreferences.getSavedVolume().then((saved) async {
       if (saved != null) {
-        final snapped = snapToNearestLevel((saved * 100).round()) / 100.0;
-        volume.value = snapped;
-        final gain = toAcousticGain((snapped * 100).round());
-        AudioService().player.setVolume(gain);
+        final pct = snapToNearestLevel((saved * 100).round());
+        final normalized = pct / 100.0;
+        volume.value = normalized;
+        if (pct > 0) _lastNonZeroVolume = normalized;
+        await AudioService().setMasterVolumeOutput(
+          toAcousticGain(pct),
+          toBoostDb(pct),
+        );
       }
+      await _fetchCurrentVolume();
+    });
+
+    AudioService().onSessionEffectsResync.listen((_) {
+      final pct = currentPercentage;
+      AudioService().setMasterVolumeOutput(
+        toAcousticGain(pct),
+        toBoostDb(pct),
+      );
     });
 
     _channel.setMethodCallHandler((call) async {
@@ -117,18 +144,27 @@ class VolumeService {
         }
       }
     });
-
-    _fetchCurrentVolume();
   }
 
   Future<void> _fetchCurrentVolume() async {
     try {
       final vol = await _channel.invokeMethod<double>('getVolume');
       if (vol != null) {
-        final snapped = snapToNearestLevel((vol * 100).round()) / 100.0;
+        // If user saved a >100% boost and system media volume is at max, keep boost
+        if (vol >= 0.98 && currentPercentage > 100) {
+          await AudioService().setMasterVolumeOutput(
+            1.0,
+            toBoostDb(currentPercentage),
+          );
+          return;
+        }
+        final pct = snapToNearestLevel((vol * 100).round());
+        final snapped = pct / 100.0;
         volume.value = snapped;
-        final gain = toAcousticGain((snapped * 100).round());
-        AudioService().player.setVolume(gain);
+        await AudioService().setMasterVolumeOutput(
+          toAcousticGain(pct),
+          toBoostDb(pct),
+        );
       }
     } catch (_) {}
   }
@@ -184,9 +220,12 @@ class VolumeService {
     AppPreferences.setSavedVolume(normalized);
 
     final acousticGain = toAcousticGain(snapped);
+    final boostDb = toBoostDb(snapped);
     try {
-      await AudioService().player.setVolume(acousticGain);
-      await _channel.invokeMethod('setVolume', {'volume': normalized});
+      await AudioService().setMasterVolumeOutput(acousticGain, boostDb);
+      await _channel.invokeMethod('setVolume', {
+        'volume': normalized.clamp(0.0, 1.0),
+      });
     } catch (_) {}
   }
 }

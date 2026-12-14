@@ -67,7 +67,7 @@ class AppPreferences {
         final text = await file.readAsString();
         final val = double.tryParse(text);
         if (val != null) {
-          return val.clamp(0.0, 1.0);
+          return val.clamp(0.0, 3.0);
         }
       }
     } catch (e) {

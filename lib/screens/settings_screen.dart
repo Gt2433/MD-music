@@ -15,6 +15,7 @@ import '../widgets/listening_insights_sheet.dart';
 import '../widgets/song_sort_sheet.dart';
 import '../services/audio_service.dart';
 import '../services/app_update_service.dart';
+import '../services/user_stats_service.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -26,8 +27,8 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   final SettingsRepository _repo = SettingsRepository();
 
-  static const String appVersion = '2.1.0';
-  static const int appBuildNumber = 4;
+  static const String appVersion = '2.2.0';
+  static const int appBuildNumber = 5;
 
   String _versionName = appVersion;
   int _versionCode = appBuildNumber;
@@ -534,6 +535,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ],
             ),
           ),
+        ),
+        // App Users Count Tile
+        ValueListenableBuilder<int?>(
+          valueListenable: UserStatsService().totalUsers,
+          builder: (context, count, _) {
+            return SettingsNavigationTile(
+              icon: Icons.people_alt_rounded,
+              title: LanguageService().t('app_users_title'),
+              subtitle: LanguageService().t('app_users_sub'),
+              trailing: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: accentColor.withOpacity(0.16),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: accentColor.withOpacity(0.4)),
+                ),
+                child: Text(
+                  count != null ? '$count' : '...',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    color: accentColor,
+                  ),
+                ),
+              ),
+              onTap: () => UserStatsService().refreshCount(),
+            );
+          },
         ),
         // Check for Updates Tile
         SettingsNavigationTile(

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
+import 'analytics_service.dart';
 import 'audio_service.dart';
 import 'language_service.dart';
 
@@ -218,6 +219,7 @@ class EqualizerService extends ChangeNotifier {
     _enabled = value;
     await _sendBandsToNative();
     await _saveToFile();
+    AnalyticsService().logEqualizerToggled(value);
     notifyListeners();
   }
 

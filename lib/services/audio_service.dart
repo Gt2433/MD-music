@@ -118,6 +118,10 @@ class AudioService extends ChangeNotifier {
   bool _linkPitchToSpeed = false;
   double? _customPitch;
   double _trackVolume = 1.0;
+  double _masterVolumeGain = 1.0;
+  double _volumeBoostDb = 0.0;
+  double _djLoudnessDb = 0.0;
+  double _effectLoudnessDb = 0.0;
   bool _djModeOverride = false;
 
   Duration? _abLoopStart;
@@ -129,6 +133,8 @@ class AudioService extends ChangeNotifier {
   bool get linkPitchToSpeed => _linkPitchToSpeed;
   double get currentPitch => _customPitch ?? (_linkPitchToSpeed ? _playbackSpeed : 1.0);
   double get trackVolume => _trackVolume;
+  double get effectivePlayerVolume =>
+      (_masterVolumeGain * _trackVolume).clamp(0.0, 1.0);
   bool get djModeOverride => _djModeOverride;
   Duration? get abLoopStart => _abLoopStart;
   Duration? get abLoopEnd => _abLoopEnd;
@@ -167,10 +173,10 @@ class AudioService extends ChangeNotifier {
 
   Future<void> setTrackVolume(double volume) async {
     _trackVolume = double.parse(volume.clamp(0.0, 1.0).toStringAsFixed(2));
-    _preMuteVolume = _trackVolume;
+    _preMuteVolume = effectivePlayerVolume;
     try {
       if (!_isMutedForScrubbing) {
-        await _player.setVolume(_trackVolume);
+        await _player.setVolume(effectivePlayerVolume);
       }
     } catch (e) {
       debugPrint('Error setting track volume: $e');
@@ -178,20 +184,40 @@ class AudioService extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> setDjLoudnessGain(double gainDb) async {
+  Future<void> setMasterVolumeOutput(double acousticGain, double boostDb) async {
+    _masterVolumeGain = acousticGain.clamp(0.0, 1.0);
+    _volumeBoostDb = boostDb.clamp(0.0, 15.0);
+    _preMuteVolume = effectivePlayerVolume;
+    try {
+      if (!_isMutedForScrubbing) {
+        await _player.setVolume(effectivePlayerVolume);
+      }
+      await _syncCombinedLoudness();
+    } catch (e) {
+      debugPrint('Error setting master volume output: $e');
+    }
+  }
+
+  Future<void> _syncCombinedLoudness() async {
     if (kIsWeb || !Platform.isAndroid) return;
     try {
-      final clamped = gainDb.clamp(0.0, 15.0);
-      if (clamped > 0.05) {
+      final extraDb = _djModeOverride ? _djLoudnessDb : _effectLoudnessDb;
+      final totalDb = (_volumeBoostDb + extraDb).clamp(0.0, 18.0);
+      if (totalDb > 0.05) {
         await _loudnessEnhancer.setEnabled(true);
-        await _loudnessEnhancer.setTargetGain(clamped);
+        await _loudnessEnhancer.setTargetGain(totalDb);
       } else {
         await _loudnessEnhancer.setTargetGain(0.0);
         await _loudnessEnhancer.setEnabled(false);
       }
     } catch (e) {
-      debugPrint('Error setting DJ loudness gain: $e');
+      debugPrint('Error syncing combined loudness: $e');
     }
+  }
+
+  Future<void> setDjLoudnessGain(double gainDb) async {
+    _djLoudnessDb = gainDb.clamp(0.0, 15.0);
+    await _syncCombinedLoudness();
   }
 
   Future<void> setDjModeOverride(bool active) async {
@@ -199,9 +225,9 @@ class AudioService extends ChangeNotifier {
     if (!kIsWeb && Platform.isAndroid) {
       try {
         if (!active) {
-          await _loudnessEnhancer.setTargetGain(0.0);
-          await _loudnessEnhancer.setEnabled(false);
+          _djLoudnessDb = 0.0;
           _customPitch = null;
+          await _syncCombinedLoudness();
           await applyAudioEffect(_currentEffect);
         }
       } catch (e) {
@@ -354,20 +380,18 @@ class AudioService extends ChangeNotifier {
                 'bassBoost': 350,
               });
             }
-            await _loudnessEnhancer.setEnabled(true);
-            await _loudnessEnhancer.setTargetGain(1.2);
+            _effectLoudnessDb = 1.2;
+            await _syncCombinedLoudness();
           } catch (e) {
             debugPrint('Equalizer hardware effect not available: $e');
           }
         }
         await _applyPitch();
       } else {
-        // 'none' - restore natural loudness & pitch, and resync EqualizerService
+        // 'none' - restore natural effect loudness & pitch, and resync EqualizerService
+        _effectLoudnessDb = 0.0;
         if (!kIsWeb && Platform.isAndroid) {
-          try {
-            await _loudnessEnhancer.setEnabled(false);
-            await _loudnessEnhancer.setTargetGain(0.0);
-          } catch (_) {}
+          await _syncCombinedLoudness();
         }
         await _applyPitch();
         _emitSessionEffectsResync();
@@ -1211,9 +1235,9 @@ class AudioService extends ChangeNotifier {
     if (_currentPlaylist.isEmpty && _allSongs.isEmpty) return;
 
     if (_player.playing) {
-      await _player.setVolume((_trackVolume * 0.3).clamp(0.0, 1.0));
+      await _player.setVolume((effectivePlayerVolume * 0.3).clamp(0.0, 1.0));
       await Future.delayed(const Duration(milliseconds: 150));
-      await _player.setVolume(_trackVolume);
+      await _player.setVolume(effectivePlayerVolume);
     }
 
     if (_player.hasNext) {
@@ -1244,9 +1268,9 @@ class AudioService extends ChangeNotifier {
     if (_currentPlaylist.isEmpty && _allSongs.isEmpty) return;
 
     if (_player.playing) {
-      await _player.setVolume((_trackVolume * 0.3).clamp(0.0, 1.0));
+      await _player.setVolume((effectivePlayerVolume * 0.3).clamp(0.0, 1.0));
       await Future.delayed(const Duration(milliseconds: 150));
-      await _player.setVolume(_trackVolume);
+      await _player.setVolume(effectivePlayerVolume);
     }
 
     // If played more than 3 seconds, restart current track

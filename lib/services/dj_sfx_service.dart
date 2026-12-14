@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'analytics_service.dart';
 import 'language_service.dart';
 
 class DjSfxItem {
@@ -88,6 +89,8 @@ class DjSfxService extends ChangeNotifier {
         _activeId = null;
         _isPlaying = false;
         notifyListeners();
+      } else {
+        AnalyticsService().logSfxTriggered(item.id);
       }
     } catch (e) {
       debugPrint('Error playing DJ SFX ($id): $e');

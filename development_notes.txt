@@ -110,6 +110,56 @@
 - `flutter build apk --release` -> اكتمل خلال `394.0s` وتم حفظ `MD_Music_v2.1.0.apk` (`75.5 MB`).
 - رفع الكود على فرع `main` ونشر Release `v2.1.0` على `https://github.com/Gt2433/MD-music`.
 
+[8] إضافة تضخيم مستوى الصوت فوق 100% حتى 300% (2026-12-14 04:15 - 04:21)
+- توسيع `lib\services\volume_service.dart`:
+  * إضافة الدرجات فوق 100% (`100 - 150 - 200 - 250 - 300`) في `validLevels`.
+  * تحويل النسب فوق 100% إلى تضخيم صوت حقيقي عبر `AndroidLoudnessEnhancer` (`+3.5 dB` عند 150%، `+7.0 dB` عند 200%، `+10.5 dB` عند 250%، و`+14.0 dB` عند 300%) مع إبقاء مستوى صوت النظام عند 100%.
+  * الحفاظ على التضخيم المحفوظ عند الإقلاع وإعادة مزامنته عند تغير الجلسة الصوتية.
+- تحديث `lib\services\app_preferences.dart` لدعم حفظ وقراءة مستوى الصوت حتى `3.0` (300%).
+- تحديث `lib\services\audio_service.dart` لدمج تضخيم الصوت (`_volumeBoostDb`) مع تضخيم الديجي/المؤثرات دون تعارض، وتطبيق `_masterVolumeGain * _trackVolume` عند التنقل بين الأغاني.
+- تحديث `lib\widgets\volume_hud.dart`:
+  * تقسيم الشريط بنسبة `68%` للنطاق الطبيعي (`0%–100%`) مع علامة حد `100%` و`32%` لنطاق التضخيم (`150%–300%`) لسهولة السحب والضغط.
+  * تلوين الكبسولة بالبرتقالي عند `150%–200%` والأحمر البرتقالي عند `250%–300%` وتوسيع حقل النسبة لعرض `300%` بوضوح.
+- التحقق على الهاتف:
+  * `flutter analyze` -> `No issues found!`
+  * `flutter build apk --debug` -> `179.7s`
+  * `adb install -r` -> `Success`، والتشغيل على `RMX3834` (`PID: 13755`) دون أخطاء في `logcat`.
+
+[9] إضافة Firebase Analytics لحساب عدد المستخدمين بدون إنشاء حسابات (2026-12-14 04:24 - 04:51)
+- إعداد مشروع Firebase جديد على حساب `mbd.official.dz@gmail.com`:
+  * معرف المشروع: `md-music-cdd5e` (رقم المشروع: `200765965278`)
+  * تسجيل تطبيق Android: `com.mbd.music.md_music` (`1:200765965278:android:3966eb31e7d28017b6134f`)
+  * تنزيل ملف الإعداد `android\app\google-services.json` عبر `firebase-tools`.
+- إضافة الحزم `firebase_core` (`^5.2.0`) و`firebase_analytics` (`^13.1.0`) في `pubspec.yaml`، وتفعيل إضافة `com.google.gms.google-services` (`4.4.2`) في `android\settings.gradle.kts` و`android\app\build.gradle.kts`.
+- إنشاء `lib\services\analytics_service.dart` وتفعيله في `lib\main.dart` (على Android/iOS) لتسجيل:
+  * فتح التطبيق (`logAppOpen`) وحساب المستخدمين النشطين والمثبتين تلقائيًا بدون أي تسجيل دخول أو بيانات شخصية.
+  * لغة التطبيق (`app_language`) وأحداث استخدام الميزات (`dj_mode_opened`, `dj_sfx_triggered`, `equalizer_toggled`).
+- تحديث شاشة سياسة الخصوصية `lib\screens\privacy_policy_screen.dart` و`lib\services\language_service.dart` ببطاقة توضح جمع إحصائيات استخدام مجهولة الهوية.
+- التحقق على الهاتف (`RMX3834`، `PID: 18867`):
+  * ظهور الرسائل المؤكدة في `logcat`:
+    `FirebaseApp initialization successful`
+    `App measurement initialized, version: 198006`
+    `Firebase Analytics initialized successfully`
+
+[10] عرض عدد المستخدمين المباشر في الإعدادات وقسم About عبر Cloud Firestore (2026-12-14 04:55 - 05:12)
+- تفعيل Cloud Firestore في `md-music-cdd5e` (`(default)`، إصدار `STANDARD`، موقع `nam5`).
+- إعداد ملفات تهيئة Firebase (`firebase.json`, `.firebaserc`, `firestore.indexes.json`) وتوليد قواعد أمان صارمة في `firestore.rules` (عبر `firestore-rules-author`) ونشرها إلى السحابة (`+ Deploy complete!`):
+  * منع قراءة أو حذف وثائق الأجهزة في `installs/{installId}` والتحقق من صحة UUID والطوابع الزمنية.
+  * السماح بقراءة مستند الإحصائيات العام `app_meta/stats` فقط، والتحقق من زيادة `totalUsers` بمقدار `+1` فقط.
+- إضافة حزمتي `cloud_firestore` (`7.2.0`) و`uuid` (`4.7.0`) وإنشاء `lib\services\user_stats_service.dart` (توليد `installId` عشوائي محفوظ محليًا، وتسجيل الجهاز مرة واحدة فقط وزيادة العدّاد ذريًا، مع الاستماع المباشر لتحديثات العدد وتخزينه محليًا للعمل دون اتصال).
+- عرض عدد المستخدمين المباشر في:
+  * شاشة الإعدادات (`lib\screens\settings_screen.dart` — قسم About).
+  * نافذة حول التطبيق (`lib\widgets\about_glass_dialog.dart`) مع ترجمات `app_users_title` / `app_users_sub` / `app_users_count`.
+- التحقق على الهاتف (`RMX3834`, `PID: 22251`) وفي السحابة:
+  * التطبيق يعمل دون أخطاء، وتم التحقق من إنشاء المستند `app_meta/stats` في Firestore بقيمة `totalUsers: 1`.
+
+[11] جعل التحديث إجباريًا ومنع استخدام التطبيق دون آخر إصدار (2026-12-14 05:16 - 05:18)
+- تحديث `lib\services\app_update_service.dart`:
+  * إضافة خيار `isMandatory` (افتراضيًا `true`) في `showUpdateDialog` لمنع إغلاق نافذة التحديث بالسحب (`enableDrag: false`) أو النقر خارجها (`isDismissible: false`) أو بزر الرجوع (`PopScope(canPop: false)`).
+  * إخفاء زر "ذكرني لاحقًا" واستبداله بتنبيه التحديث الإجباري (`mandatory_update_notice`).
+- تحديث `lib\screens\home_screen.dart` لتسريع فحص التحديث الإجباري فور فتح الشاشة الرئيسية (`500ms`).
+- `flutter analyze`: `No issues found!`.
+
 --------------------------------------------------------------------
 2. سجل الأخطاء وطرق إصلاحها
 --------------------------------------------------------------------

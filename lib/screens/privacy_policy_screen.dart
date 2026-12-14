@@ -96,6 +96,13 @@ class PrivacyPolicyScreen extends StatelessWidget {
                   LanguageService.tr('policy_item4_title'),
                   LanguageService.tr('policy_item4_desc'),
                 ),
+                const SizedBox(height: 12),
+                _buildPolicyCard(
+                  accentColor,
+                  Icons.analytics_outlined,
+                  LanguageService.tr('policy_item5_title'),
+                  LanguageService.tr('policy_item5_desc'),
+                ),
                 const SizedBox(height: 32),
               ],
             ),
